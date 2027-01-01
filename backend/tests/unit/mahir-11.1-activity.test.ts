@@ -57,6 +57,13 @@ describe('the sentences of Khaas kaam, as drawn', () => {
       'Order #2: Slip Rs 1,150, liye Rs 1,080, Card', 'Order #3: Rs 1,150']));
   });
 
+  it('the rider\'s return (UI Counter 8) is not "badla"; its time, and the order when it was one', async () => {
+    const after = { returned_at: '2026-12-30T09:32:00.000Z', slip_id: null, orders: [{ handover_id: id(40), order_id: id(1), order_number: 1042 }] };
+    expect(await one('RIDER', 'UPDATE', after)).toMatchObject({ text: expect.stringMatching(/^ne rider .*ki wapsi likhi$/), order_number: '1042' });
+    expect(await lines('RIDER', 'UPDATE', after)).toEqual([expect.stringMatching(/^Kab: /)]);
+    expect((await one('RIDER', 'UPDATE', { note: 'x' }, { before_data: { note: null } })).text).toMatch(/ badla$/);
+  });
+
   it('discount: given, approved from a list, or with a password at the counter', async () => {
     const after = { order_number: 1039, amount: '200.00', kind: 'AMOUNT', value: '200.00', line_id: null, reason: 'Regular customer' };
     expect(await one('DISCOUNT', 'APPLY', { ...after, requested_by: ACTOR, approved_by: null })).toMatchObject({ text: 'ne order #1039 par Rs 200 ka discount diya', where: null });

@@ -53,8 +53,8 @@ function full(): Dashboard {
     },
     riders: {
       out: [
-        { rider_id: 'r1', name: 'Asif', out_orders: 2, outstanding: '3000.00', oldest_handed_at: '2026-12-24T15:00:00.000Z', next_due_at: '2026-12-24T15:33:00.000Z' },
-        { rider_id: 'r2', name: 'Bilal', out_orders: 1, outstanding: '900.00', oldest_handed_at: '2026-12-24T15:23:00.000Z', next_due_at: '2026-12-24T16:30:00.000Z' },
+        { rider_id: 'r1', name: 'Asif', out_orders: 2, outstanding: '3000.00', away_since: '2026-12-24T15:00:00.000Z', next_due_at: '2026-12-24T15:33:00.000Z', returned_at: null },
+        { rider_id: 'r2', name: 'Bilal', out_orders: 1, outstanding: '900.00', away_since: '2026-12-24T15:23:00.000Z', next_due_at: '2026-12-24T16:30:00.000Z', returned_at: null },
       ],
       total_out: '3900.00', total_debt: '0.00', total: '3900.00',
     },

@@ -243,12 +243,29 @@ describe('the row buttons (existing actions, existing rules)', () => {
     expect(await within(await screen.findByRole('dialog')).findByText(/This bill is already received/)).toBeInTheDocument();
   });
 
-  it('paid before the rider left: his return is entered from the row', async () => {
-    const paidOut = row({ ...OUT, payment_state: 'PAID', bill_number: 410 });
+  it('paid before the rider left: first his return, then (Rs 0) the receive dialog from the same cell', async () => {
+    await openTable({}, undefined, [row({ ...OUT, payment_state: 'PAID', bill_number: 410 })]);
+    expect(tr('o21').getByRole('button', { name: 'Rider wapas: Imran, Token 6' })).toBeInTheDocument();
+    expect(tr('o21').queryByRole('button', { name: /^Rider enter/ })).not.toBeInTheDocument();
+    cleanup();
+    const paidOut = row({ ...OUT, payment_state: 'PAID', bill_number: 410, back_at: '2026-12-13T12:31:00.000Z' });
     const { user } = await openTable({}, undefined, [paidOut]);
     expect(tr('o21').getByRole('button', { name: /^Make payment/ })).toBeDisabled();
     await user.click(tr('o21').getByRole('button', { name: 'Rider enter: Token 6' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('UI Counter 8: "Rider wapas" in R.E.T opens the window; once back: the time, no Delivered, the payment stays', async () => {
+    const back = row({ ...OUT, id: 'o24', token_no: 9, handover_id: 'h9', back_at: '2026-12-13T12:31:00.000Z' });
+    const due = row({ ...OUT, id: 'o25', token_no: 10, handover_id: 'h10', handover_status: 'DUE', payment_state: 'UNPAID', rider_id: null, in_due_since: '2026-12-13T12:40:00.000Z', back_at: '2026-12-13T12:31:00.000Z' });
+    const { user } = await openTable({}, undefined, [OUT, back, due]);
+    const cell = (id: string, column: string) => screen.getByTestId(`delivery-row-${id}`).querySelector(`[data-column="${column}"]`)!.textContent;
+    for (const id of ['o24', 'o25']) expect([cell(id, 'ret'), cell(id, 'rtt')]).toEqual([cell('o24', 'ret'), '46 min']);
+    expect(cell('o24', 'ret')).toMatch(/^\d/);
+    expect(tr('o24').queryByRole('button', { name: /^(Delivered|Rider wapas|Rider enter)/ })).not.toBeInTheDocument();
+    expect(tr('o24').getByRole('button', { name: /^Make payment/ })).toBeEnabled();
+    await user.click(tr('o21').getByRole('button', { name: 'Rider wapas: Imran, Token 6' }));
+    expect(await screen.findByRole('dialog', { name: 'Rider wapas aa gaya?' })).toBeInTheDocument();
   });
 
   it('Make payment before the hand-over: the payment window; without pos.payment.take and pos.rider.receive no payment', async () => {

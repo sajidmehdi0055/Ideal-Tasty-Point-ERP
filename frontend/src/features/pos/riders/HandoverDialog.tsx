@@ -30,7 +30,8 @@ import {
   backByIso,
   CHANGE_MAX,
   CHANGE_QUICK,
-  isLate,
+  isOut,
+  riderLate,
   riderSlipPrintEnabled,
   setRiderSlipPrint,
   SLIP_ORDERS_MAX,
@@ -374,7 +375,7 @@ export function HandoverDialog({
           ) : (
             <div className="grid grid-cols-2 gap-2 md:grid-cols-3" role="radiogroup" aria-label="Rider" onKeyDown={onRiderKey}>
               {offered.map((entry, index) => {
-                const late = entry.out_orders > 0 && isLate(entry.next_due_at, offsetMs);
+                const late = riderLate(entry, offsetMs);
                 return (
                   <button
                     key={entry.id}
@@ -395,8 +396,8 @@ export function HandoverDialog({
                   >
                     <span className="block text-[15px] font-bold">{entry.name}</span>
                     <span className={`block text-[12px] ${riderId === entry.id ? '' : late ? 'font-semibold text-danger-700' : 'text-ink-secondary'}`}>
-                      {paisaOf(entry.outstanding) > 0n || entry.out_orders > 0
-                        ? `owes ${formatRs(entry.outstanding)} · ${entry.out_orders} out${late ? ' · late' : ''}`
+                      {isOut(entry)
+                        ? `owes ${formatRs(entry.outstanding)} · ${entry.away_orders > 0 ? `${entry.away_orders} out${late ? ' · late' : ''}` : 'wapas'}`
                         : 'nothing out'}
                     </span>
                   </button>
@@ -404,6 +405,13 @@ export function HandoverDialog({
               })}
             </div>
           )}
+          {rider && rider.away_orders > 0 ? (
+            <p className="rounded-control bg-warning-50 px-3 py-2 text-[13px] font-semibold text-warning-700" data-testid="handover-returns">
+              {rider.name} abhi bahar likha hai ({rider.away_orders} {rider.away_orders === 1 ? 'order' : 'orders'}
+              {rider.away_since ? `, ${formatTime(rider.away_since)} se` : ''}). Naya order dene se us ki wapsi abhi ke waqt par khud likh di jayegi.
+              {paisaOf(rider.outstanding) > 0n ? ` Us ke paas ka paisa (${formatRs(rider.outstanding)}) us ke zimme hi rahega.` : ''}
+            </p>
+          ) : null}
         </section>
 
         <section aria-label="Orders for this rider" className="flex flex-col gap-1.5">

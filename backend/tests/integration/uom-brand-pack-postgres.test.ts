@@ -610,6 +610,7 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612310870_activity_hide_customer_days',
         '202612310900_staff_record',
         '202612310930_activity_follow_up_calls',
+        '202612310950_pos_rider_return',
       ]);
 
       // Step i: confirm successful backfill, FK, preserved legacy text, Pack Variant structures, and valid Item behavior.

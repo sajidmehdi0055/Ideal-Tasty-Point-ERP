@@ -25,6 +25,8 @@ export function riderRow(overrides: Partial<RiderRow> & Pick<RiderRow, 'id' | 'n
     phone: '0300-5556667', note: null, active: true,
     out_orders: 0, orders_due: '0.00', change_out: '0.00', outstanding: '0.00',
     oldest_handed_at: null, next_due_at: null, live_version: '5', debt: '0.00',
+    // Away with every order out, unless a test says he came back (UI Counter 8).
+    away_orders: overrides.out_orders ?? 0, away_since: overrides.oldest_handed_at ?? null, returned_at: null,
     ...overrides,
   };
 }
@@ -45,6 +47,7 @@ export function handover(overrides: Partial<RiderHandover> = {}): RiderHandover 
     handed_at: '2026-12-13T11:45:00.000Z', due_at: '2026-12-13T12:30:00.000Z', handed_by_name: 'Sana Riaz',
     paid_before: false, subtotal: '1700.00', delivery_charge: '150.00', tax: null, amount_due: '1850.00',
     status: 'OUT', settled_at: null, business_date: '2026-12-13', receipt: null, delivered_at: null, delivered_by_name: null,
+    returned_at: null, returned_by_name: null,
     ...overrides,
   };
 }

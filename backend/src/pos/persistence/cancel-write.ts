@@ -282,8 +282,8 @@ export async function applyCancellation(client: PoolClient, auth: AuthContext, i
   return { id, ticketIds: done ? [] : ticketIds, spareIds, riderId, orderClosed };
 }
 
-/** The "rider late" alert of a hand-over that ended without a rider receipt: its order cancelled, or put in Due orders. */
-export async function resolveRiderLate(client: PoolClient, auth: AuthContext, handoverId: string, outcome: 'CANCELLED' | 'DUE', at: string): Promise<void> {
+/** The "rider late" alert of a hand-over that ended without a rider receipt (its order cancelled, or put in Due orders), or whose rider came back. */
+export async function resolveRiderLate(client: PoolClient, auth: AuthContext, handoverId: string, outcome: 'CANCELLED' | 'DUE' | 'RETURNED', at: string): Promise<void> {
   await appendOutboxEvent(client, {
     eventType: RIDER_OVERDUE_RESOLVED, branchId: auth.branchId, entityType: 'POS_RIDER_HANDOVER', entityId: handoverId, locationId: null,
     facts: riderOverdueResolvedFacts.parse({

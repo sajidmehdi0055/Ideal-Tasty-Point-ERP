@@ -883,3 +883,7 @@ GRANT INSERT (id, branch_id, name, phone, position_id, department, joined_on, no
   created_by), UPDATE (name, phone, position_id, department, joined_on, left_on, note, user_id, rider_id, waiter_id, updated_by)
   ON staff_member TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION staff_seed_positions(text) TO :"runtime_role";
+
+-- UI Counter 8 (migration 202612310950_pos_rider_return, docs/engineering/ui-counter-8-rider-return-contract.md). Who wrote a rider's
+-- return; the time is stamped by the guard (no grant).
+GRANT UPDATE (returned_by) ON pos_rider_handover TO :"runtime_role";

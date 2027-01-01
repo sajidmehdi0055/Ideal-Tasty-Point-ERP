@@ -80,7 +80,7 @@ Errors: the usual 401 and 403 `FORBIDDEN` (neither dashboard code; `trend` also 
   orders_open?: { kitchen, ready, with_rider },
   drawers?: { shifts: [{ shift_id, counter_name, cashier_name, sales, opening, cash_in, cash_out, expected }],
               totals: {…same money keys}, collections, closed_today: { count, difference } },
-  riders?: { out: [{ rider_id, name, out_orders, outstanding, oldest_handed_at, next_due_at }],
+  riders?: { out: [{ rider_id, name, out_orders, outstanding, away_since, next_due_at, returned_at }],
              total_out, total_debt, total },
   supplier?: { we_owe, waiting?: { count, amount } } }
 ```

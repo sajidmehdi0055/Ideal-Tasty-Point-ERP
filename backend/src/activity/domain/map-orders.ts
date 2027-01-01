@@ -218,8 +218,9 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'APPROVAL_REQUEST WITHDRAW': { text: x => `ne ${requestOf(x)} wapas li`, order: ofRequest, fields: [txt('decision_note', 'Wajah')] },
   'RIDER CREATE': created('rider', [txt('note', 'Note'), yesNo('active', 'Chalu')]),
   'RIDER UPDATE': {
-    text: x => `ne rider ${x.self('rider')} badla`, partial: true,
-    fields: [txt('name', 'Naam'), hidden('phone', 'Phone'), txt('note', 'Note'), yesNo('active', 'Chalu')],
+    // UI Counter 8: a row with `returned_at` is his return ("Rider wapas"), not a change of the rider.
+    text: x => `ne rider ${x.self('rider')} ${x.after('returned_at') ? 'ki wapsi likhi' : 'badla'}`, partial: true, order: x => onlyOrder(x, 'orders'),
+    fields: [date('returned_at', 'Kab'), txt('name', 'Naam'), hidden('phone', 'Phone'), txt('note', 'Note'), yesNo('active', 'Chalu')],
   },
   'RIDER_SLIP HANDOVER': {
     text: x => `ne rider ${x.text('rider.name')} ko ${ordersText(x)}`,

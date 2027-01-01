@@ -395,7 +395,7 @@ function dispatchRoutes(routes: Record<string, RouteHandler> = {}): Record<strin
   };
 }
 
-function renderDispatcher({ canMarkDelivered = true, onRiderOut = vi.fn(), onRiderBack = vi.fn() } = {}) {
+function renderDispatcher({ canMarkDelivered = true, onRiderOut = vi.fn(), onRiderBack = vi.fn(), onReturn = vi.fn() } = {}) {
   renderWithAuth(
     <Dispatcher
       dayId="day1"
@@ -407,6 +407,7 @@ function renderDispatcher({ canMarkDelivered = true, onRiderOut = vi.fn(), onRid
       receiptText={{ header: null, footer: null }}
       onRiderOut={onRiderOut}
       onRiderBack={onRiderBack}
+      onReturn={onReturn}
     />,
     { role: 'CASHIER' },
   );
@@ -463,7 +464,7 @@ describe('Dispatcher (2.8)', () => {
     expect(within(out).getByRole('button', { name: 'Delivered: Token 12' })).toBeInTheDocument();
     expect(within(screen.getByTestId('dispatch-order-h2')).queryByRole('button', { name: /^Delivered/ })).not.toBeInTheDocument();
     expect(within(screen.getByTestId('dispatch-order-h3')).queryByRole('button', { name: /^Delivered/ })).not.toBeInTheDocument();
-    expect(within(screen.getByTestId('dispatch-order-h3')).queryByRole('button', { name: /^Wapas/ })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('dispatch-order-h3')).queryByRole('button', { name: /^Paisay lo/ })).not.toBeInTheDocument();
   });
 
   it('no Delivered without pos.delivery.handover', async () => {
@@ -526,11 +527,11 @@ describe('Dispatcher (2.8)', () => {
     expect(telHref('')).toBeNull();
   });
 
-  it('Wapas opens the rider\'s receive; the waiting list has "Rider out"', async () => {
+  it('Paisay lo opens the rider\'s receive; the waiting list has "Rider out"', async () => {
     stubApi(dispatchRoutes());
     const user = userEvent.setup();
     const { onRiderOut, onRiderBack } = renderDispatcher();
-    await user.click(await screen.findByRole('button', { name: 'Wapas: Token 12' }));
+    await user.click(await screen.findByRole('button', { name: 'Paisay lo: Token 12' }));
     expect(onRiderBack).toHaveBeenCalledWith({ id: 'r1', name: 'Imran' });
     const waiting = await screen.findByTestId('dispatch-waiting-o9');
     expect(screen.getByRole('heading', { name: 'Ready, rider ka intezar (1)' })).toBeInTheDocument();
@@ -540,6 +541,20 @@ describe('Dispatcher (2.8)', () => {
     expect(name).not.toHaveClass('truncate');
     await user.click(within(waiting).getByRole('button', { name: 'Rider out: Token 23' }));
     expect(onRiderOut).toHaveBeenCalledWith(expect.objectContaining({ id: 'o9' }));
+  });
+
+  it('UI Counter 8: "Rider wapas" while he is out; after it the time, no Delivered, and "Paisay lo" stays', async () => {
+    const back = dOrder({ handover_id: 'h7', token_no: 17, back_at: '2026-12-18T08:30:00.000Z', round_trip_minutes: 29 });
+    const riders = [dRider(), dRider({ rider: { id: 'r7', name: 'Bilal', phone: '0300-7', active: true }, state: 'BACK', orders: [back] })];
+    stubApi(dispatchRoutes({ 'GET /api/pos/dispatcher': () => json({ ...DISPATCH, riders }) }));
+    const onReturn = vi.fn();
+    renderDispatcher({ onReturn });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Rider wapas: Imran' }));
+    expect(onReturn).toHaveBeenCalledWith({ id: 'r1', name: 'Imran' });
+    expect(screen.queryByRole('button', { name: 'Rider wapas: Bilal' })).not.toBeInTheDocument();
+    const card = within(screen.getByTestId('dispatch-order-h7'));
+    expect(card.queryByRole('button', { name: /^Delivered/ })).not.toBeInTheDocument();
+    expect(card.getByRole('button', { name: 'Paisay lo: Token 17' })).toBeInTheDocument();
   });
 
   it('a live POS_RIDER row re-reads the dispatcher (debounced), no reload', async () => {

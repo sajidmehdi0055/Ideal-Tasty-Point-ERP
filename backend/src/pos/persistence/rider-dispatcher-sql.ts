@@ -9,7 +9,7 @@ type Db = Pick<PoolClient, 'query'>;
 /**
  * Mahir parity 2.8, the Dispatcher read (docs/engineering/mahir-2-order-lists-contract.md, slice 2.8): every time
  * comes from the existing records (order placed / kitchen ready on pos_order, rider out on the rider slip, due_at and
- * Delivered on the hand-over, rider back = the receipt's settled_at); what a rider owes is the existing outstanding
+ * Delivered on the hand-over, rider back = his written return, else the receipt's settled_at); what a rider owes is the existing outstanding
  * (listRiderRows, POS-4 5.3: never stored). Branch from the caller's session ($1), never from the request. Read only.
  */
 interface Row extends Omit<DispatcherOrder, 'late' | 'late_minutes' | 'round_trip_minutes' | 'delivery_minutes' | 'order_number'> {
@@ -34,16 +34,15 @@ export async function readDispatcher(db: Db, branchId: string, dayId: string | u
       riders_out: 0, riders_back: 0, server_time: now };
   }
   const rows = (await db.query<Row>({
-    name: 'mahir28-dispatcher-handovers',
+    name: 'uic8-dispatcher-handovers',
     text: `SELECT h.id AS handover_id, h.slip_id, sl.slip_number::int AS slip_number, h.rider_id, h.order_id, o.order_number::text AS order_number,
                   o.token_no, o.order_type, o.customer_name, o.customer_phone, o.delivery_address,
                   jsonb_build_object('id', a.id, 'name', a.name, 'name_ur', a.name_ur) AS area,
                   ${ts('o.created_at')} AS placed_at, ${ts('o.ready_at')} AS ready_at, ${ts('sl.handed_at')} AS handed_at,
                   ${ts('h.delivered_at')} AS delivered_at, dvu.display_name AS delivered_by_name, ${ts('h.due_at')} AS due_at,
-                  ${ts('h.settled_at')} AS back_at, ${ts('h.closed_at')} AS closed_at, h.status,
-                  CASE h.status WHEN 'OUT' THEN extract(epoch FROM n.now - h.due_at)::float8
-                                WHEN 'SETTLED' THEN extract(epoch FROM h.settled_at - h.due_at)::float8 END AS late_seconds,
-                  CASE WHEN h.status = 'SETTLED' THEN extract(epoch FROM h.settled_at - sl.handed_at)::float8 END AS round_trip_seconds,
+                  ${ts('bk.at')} AS back_at, ${ts('h.closed_at')} AS closed_at, h.status,
+                  extract(epoch FROM COALESCE(bk.at, CASE WHEN h.status = 'OUT' THEN n.now END) - h.due_at)::float8 AS late_seconds,
+                  extract(epoch FROM bk.at - sl.handed_at)::float8 AS round_trip_seconds,
                   extract(epoch FROM h.delivered_at - sl.handed_at)::float8 AS delivery_seconds,
                   h.paid_before,
                   (CASE WHEN h.paid_before THEN COALESCE(b.total, 0) ELSE h.amount_due END)::numeric(14,2)::text AS amount,
@@ -53,6 +52,7 @@ export async function readDispatcher(db: Db, branchId: string, dayId: string | u
                   h.business_day_id <> $2 AS carried, h.business_day_id = $2 AS day_handover
            FROM pos_rider_handover h
            CROSS JOIN (SELECT clock_timestamp() AS now) n
+           CROSS JOIN LATERAL (SELECT COALESCE(h.returned_at, h.settled_at) AS at) bk
            JOIN pos_rider_slip sl ON sl.id = h.slip_id
            JOIN pos_order o ON o.id = h.order_id
            JOIN pos_delivery_area a ON a.id = h.delivery_area_id
@@ -73,7 +73,7 @@ export async function readDispatcher(db: Db, branchId: string, dayId: string | u
         late_minutes: minutes(late_seconds), round_trip_minutes: minutes(round_trip_seconds), delivery_minutes: minutes(delivery_seconds),
       };
     });
-    const out = orders.filter(order => order.status === 'OUT');
+    const out = orders.filter(order => order.status === 'OUT' && order.back_at === null);
     const ofDay = mine.filter(row => row.day_handover);
     return {
       rider: { id: rider.id, name: rider.name, phone: rider.phone, active: rider.active },

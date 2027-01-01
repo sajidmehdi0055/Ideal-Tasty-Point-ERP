@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isNewer, useLiveRows } from '../../../lib/live';
 import { setNavBadge } from '../../../lib/nav-badges';
 import type { RiderRow } from '../types';
-import { isLate, isOut, riderOrder } from './rider-math';
+import { riderLate, riderOrder } from './rider-math';
 
 /**
  * Riders with what each owes (docs/engineering/pos-4-contract.md 11.2, 14.4):
@@ -68,8 +68,8 @@ export function useRiders(offsetMs: number, { badge = true }: { badge?: boolean 
 
   const now = useMinuteTick();
   const rows = useMemo(() => [...map.values()].sort(riderOrder), [map]);
-  const lateCount = rows.filter(row => row.out_orders > 0 && isLate(row.next_due_at, offsetMs, now)).length;
-  const outCount = rows.filter(isOut).length;
+  const lateCount = rows.filter(row => riderLate(row, offsetMs, now)).length;
+  const outCount = rows.filter(row => row.away_orders > 0).length;
   useEffect(() => {
     if (!badge) return undefined;
     setNavBadge(RIDERS_NAV_PATH, lateCount);

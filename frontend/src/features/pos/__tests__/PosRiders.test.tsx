@@ -298,6 +298,13 @@ describe('Order detail: delivery charge change and the rider (14.2a, 14.3)', () 
     // QA MINOR-4 (22): what the rider collects, beside the rider.
     expect(screen.getByTestId('detail-with-rider')).toHaveTextContent('Out with Imran · Collect Rs 1,850 — the rider pays at any POS');
     expect(within(screen.getByTestId('payment-block')).queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    // UI Counter 8: he is back, the bill still with him.
+    order = { ...order, rider_handover: brief({ ...H1, returned_at: '2026-12-13T12:05:00.000Z' }), live_version: '51' };
+    await user.click(screen.getByRole('button', { name: 'Open Token 23, order 1043' }));
+    await waitFor(() => expect(screen.getByTestId('detail-with-rider')).toHaveTextContent(/^With Imran \(wapas .*\) · Collect Rs 1,850/));
+    expect(screen.getByTestId('detail-rider')).not.toHaveTextContent('due');
   });
 
   it('review fix MINOR-1 (22): without pos.rider.view the hand-over is only { rider_id, status }: "With a rider", no slip or amount', async () => {
@@ -377,9 +384,16 @@ describe('Hand-over dialog (14.3)', () => {
     const dialog = await openHandover(user);
     expect(within(dialog).getByTestId('rider-r1')).toHaveTextContent('owes Rs 3,900 · 2 out');
     expect(within(dialog).getByTestId('rider-r2')).toHaveTextContent('nothing out');
+    // UI Counter 8: back, his money still with him.
+    act(() => dispatchLiveData({ type: 'POS_RIDER', id: 'r2', version: '8', op: 'UPSERT', fields: { ...riderFields(ASLAM), out_orders: 1, orders_due: '850.00', outstanding: '850.00', returned_at: '2026-12-13T12:05:00.000Z' } }));
+    await waitFor(() => expect(within(dialog).getByTestId('rider-r2')).toHaveTextContent('owes Rs 850 · wapas'));
     // Riders by name (no rider used on this device yet): Aslam first, focused.
     expect(within(dialog).getByTestId('rider-r2')).toHaveFocus();
+    await user.click(within(dialog).getByTestId('rider-r2'));
+    expect(within(dialog).queryByTestId('handover-returns')).not.toBeInTheDocument();
     await user.click(within(dialog).getByTestId('rider-r1'));
+    // UI Counter 8: he is still written as out; this hand-over writes his return.
+    expect(within(dialog).getByTestId('handover-returns')).toHaveTextContent(/Imran abhi bahar likha hai \(2 orders, .* se\).*Rs 3,900/);
     // The other delivery order of the day (in the kitchen) is offered; ticking it reads its charge.
     await user.click(within(dialog).getByRole('checkbox', { name: 'Hand over Token 24 · #1044' }));
     expect(await within(within(dialog).getByTestId('handover-order-o10')).findByText('Collect Rs 1,050')).toBeInTheDocument();
@@ -557,7 +571,7 @@ describe('Riders panel (14.4) and the board (11.1)', () => {
         id: 'r2',
         version: '8',
         op: 'UPSERT',
-        fields: { ...riderFields(ASLAM), out_orders: 1, orders_due: '850.00', outstanding: '850.00', oldest_handed_at: '2026-12-13T11:50:00.000Z', next_due_at: '2026-12-13T12:35:00.000Z' },
+        fields: { ...riderFields(ASLAM), out_orders: 1, away_orders: 1, orders_due: '850.00', outstanding: '850.00', oldest_handed_at: '2026-12-13T11:50:00.000Z', next_due_at: '2026-12-13T12:35:00.000Z' },
       }),
     );
     expect(await screen.findByTestId('rider-row-r2')).toHaveTextContent('1 order · Rs 850 → Rs 850');

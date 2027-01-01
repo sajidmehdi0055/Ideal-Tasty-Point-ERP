@@ -14,6 +14,7 @@ export const posRiderLiveFields = z.object({
   id: z.uuid(), name: z.string(), phone: z.string(), note: z.string().nullable(), active: z.boolean(),
   out_orders: z.number().int().min(0), orders_due: money, change_out: money, outstanding: money,
   oldest_handed_at: iso.nullable(), next_due_at: iso.nullable(),
+  away_orders: z.number().int().min(0), away_since: iso.nullable(), returned_at: iso.nullable(),
   /** Build note (19): set when the note was left out to keep the row within 1 KB; the screen reads the rider for it. */
   note_omitted: z.literal(true).optional(),
 }).strict();

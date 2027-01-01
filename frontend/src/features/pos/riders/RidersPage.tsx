@@ -28,8 +28,9 @@ import { ReceiveDialog } from './ReceiveDialog';
 import { WriteoffDialog } from './WriteoffDialog';
 import { RiderReceiptPrint } from './receipt/RiderReceipt';
 import { RiderSlipPrint } from './receipt/RiderSlip';
-import { carriedFrom, isLate, isOut, minutesPast } from './rider-math';
-import { outstandingText } from './RidersPanel';
+import { carriedFrom, isLate, isOut, riderLate } from './rider-math';
+import { RiderReturnDialog } from './RiderReturnDialog';
+import { outstandingText, RiderStateBadge } from './RidersPanel';
 import { useMinuteTick, useRiders } from './use-riders';
 
 /**
@@ -54,6 +55,8 @@ type Load = { status: 'loading' } | { status: 'error'; message: string } | { sta
 function RidersScreen() {
   const user = useCurrentUser();
   const canReceive = can(user, 'pos.rider.receive');
+  const canReturn = can(user, 'pos.delivery.handover');
+  const [returnFor, setReturnFor] = useState<RiderRow | null>(null);
   // POS-5 (pos-5-contract 14.7): the write-off (Manager / Owner) and the rider's debt (PKQ-70).
   const canWriteOff = can(user, 'pos.rider.writeoff');
   const [writeoffFor, setWriteoffFor] = useState<RiderRow | null>(null);
@@ -115,7 +118,7 @@ function RidersScreen() {
 
   const now = useMinuteTick();
   const sorted = useMemo(() => {
-    const late = (row: RiderRow) => row.out_orders > 0 && isLate(row.next_due_at, offsetMs, now);
+    const late = (row: RiderRow) => riderLate(row, offsetMs, now);
     return [...riders.rows].sort((a, b) => Number(late(b)) - Number(late(a)) || Number(isOut(b)) - Number(isOut(a)));
   }, [riders.rows, offsetMs, now]);
   const owed = riders.rows.reduce((total, row) => total + paisaOf(row.outstanding), 0n);
@@ -131,7 +134,6 @@ function RidersScreen() {
     body = (
       <ul className="flex flex-col divide-y divide-line" aria-label="Riders">
         {sorted.map(row => {
-          const late = row.out_orders > 0 && isLate(row.next_due_at, offsetMs, now);
           const open = expanded === row.id;
           return (
             <li key={row.id} className="flex flex-col gap-2 px-4 py-3" data-testid={`riders-page-${row.id}`}>
@@ -146,11 +148,7 @@ function RidersScreen() {
                     <span className="text-[16px] font-bold text-ink">{row.name}</span>
                     <span className="whitespace-nowrap text-[12.5px] text-ink-muted">{row.phone}</span>
                     {!row.active ? <Badge tone="neutral">Switched off</Badge> : null}
-                    {late ? (
-                      <Badge tone="danger" dot>
-                        late {minutesPast(row.next_due_at, offsetMs, now)} min
-                      </Badge>
-                    ) : null}
+                    {isOut(row) ? <RiderStateBadge row={row} offsetMs={offsetMs} now={now} /> : null}
                   </span>
                   <span className="text-[13px] text-ink-secondary">{isOut(row) ? outstandingText(row) : 'Nothing out'}</span>
                   {paisaOf(row.debt ?? '0.00') > 0n ? (
@@ -160,6 +158,11 @@ function RidersScreen() {
                   ) : null}
                 </button>
                 <span className="text-[18px] font-extrabold tabular-nums text-ink max-sm:mr-auto">{formatRs(row.outstanding)}</span>
+                {row.away_orders > 0 && canReturn ? (
+                  <Button variant="secondary" onClick={() => setReturnFor(row)} className="min-h-11" aria-label={`Rider wapas: ${row.name}`}>
+                    Rider wapas ✓
+                  </Button>
+                ) : null}
                 {isOut(row) && canReceive ? (
                   <Button onClick={() => setReceiveFor(row)} className="min-h-11">
                     Receive
@@ -237,6 +240,16 @@ function RidersScreen() {
           onClose={() => setReceiveFor(null)}
         />
       ) : null}
+      {returnFor ? (
+        <RiderReturnDialog
+          rider={returnFor}
+          onDone={row => {
+            riders.apply(row);
+            setReturnFor(null);
+          }}
+          onClose={() => setReturnFor(null)}
+        />
+      ) : null}
       {writeoffFor ? (
         <WriteoffDialog
           rider={writeoffFor}
@@ -297,7 +310,7 @@ function RiderExpand({ riderId, version, print, settings }: { riderId: string; v
       <ul className="flex flex-col gap-1" aria-label="Orders out">
         {data.out.handovers.map(handover => {
           const carried = carriedFrom(handover.business_date, karachiToday(new Date(data.out.server_time)));
-          const late = isLate(handover.due_at, offset);
+          const late = handover.returned_at === null && isLate(handover.due_at, offset);
           return (
             <li key={handover.id} className="flex flex-wrap items-center gap-2" data-testid={`expand-handover-${handover.id}`}>
               <span className="font-semibold text-ink">
@@ -308,6 +321,7 @@ function RiderExpand({ riderId, version, print, settings }: { riderId: string; v
                 {handover.customer_name} · {handover.area.name}
               </span>
               <span className={late ? 'font-semibold text-danger-700' : 'text-ink-secondary'}>due {formatTime(handover.due_at)}</span>
+              {handover.returned_at ? <Badge tone="info">Wapas {formatTime(handover.returned_at)}</Badge> : null}
               {carried ? <Badge tone="warning">{carried}</Badge> : null}
               <span className="ml-auto font-semibold tabular-nums">{handover.paid_before ? 'Paid before' : formatRs(handover.amount_due)}</span>
               <Button size="xs" variant="ghost" onClick={() => void getRiderSlip(handover.slip_id).then(slip => print(<RiderSlipPrint slip={slip} header={settings?.receipt_header ?? null} footer={settings?.receipt_footer ?? null} />), () => undefined)}>
@@ -367,7 +381,11 @@ function HandoverHistory({ print, settings }: { print: (node: ReactNode) => void
             <span>
               {handover.rider_name} · {handover.area.name}
             </span>
-            <Badge tone={handover.status === 'OUT' ? 'warning' : 'success'}>{handover.status === 'OUT' ? 'Out' : 'Received'}</Badge>
+            {handover.status === 'OUT' && handover.returned_at ? (
+              <Badge tone="info">Wapas {formatTime(handover.returned_at)}</Badge>
+            ) : (
+              <Badge tone={handover.status === 'OUT' ? 'warning' : 'success'}>{handover.status === 'OUT' ? 'Out' : 'Received'}</Badge>
+            )}
             <span className="text-ink-secondary">
               handed {formatDateTime(handover.handed_at)} by {handover.handed_by_name} · due {formatTime(handover.due_at)}
               {handover.receipt ? ` · received at ${handover.receipt.counter_name} by ${handover.receipt.received_by_name}${handover.settled_at ? ` ${formatTime(handover.settled_at)}` : ''}` : ''}

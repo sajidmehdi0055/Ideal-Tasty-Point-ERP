@@ -40,7 +40,7 @@ const DATE_COLUMN = { ORDER: 'o.created_at', DELIVERED: 'rh.delivered_at', PAID:
 const STEP_COLUMNS = `, CASE WHEN o.kitchen_status = 'DONE' THEN 'SERVED' WHEN o.kitchen_status = 'READY' THEN 'READY'
        WHEN EXISTS (SELECT 1 FROM kds_ticket kt WHERE kt.order_id = o.id AND kt.batch_no > 1 AND kt.status = 'NEW') THEN 'ITEM_UPDATE'
        WHEN tk.ready > 0 THEN 'PARTIAL' ELSE 'PROCESSING' END AS kitchen_step,
-  rh.id IS NOT NULL AS step_out, rh.delivered_at IS NOT NULL AS step_delivered, COALESCE(rh.status IN ('SETTLED', 'DUE'), false) AS step_entered`;
+  rh.id IS NOT NULL AS step_out, rh.delivered_at IS NOT NULL AS step_delivered, COALESCE(rh.status IN ('SETTLED', 'DUE') OR rh.returned_at IS NOT NULL, false) AS step_entered`;
 const STEP_IS: Record<DeliveryStep, string> = {
   AWAITING_RIDER: '(NOT x.step_out AND x.planned_rider_id IS NULL)', RIDER_ASSIGNED: '(NOT x.step_out AND x.planned_rider_id IS NOT NULL)',
   NOT_HANDED_OVER: 'NOT x.step_out', HANDED_OVER: 'x.step_out', NOT_DELIVERED: 'NOT x.step_delivered', DELIVERED: 'x.step_delivered',
@@ -205,10 +205,10 @@ type DeliveryExtra = Omit<DeliveryListRow, keyof PosOrderListRow> & { id: string
 export async function readDeliveryColumns(db: Db, branchId: string, orderIds: readonly string[]): Promise<Map<string, DeliveryExtra>> {
   if (orderIds.length === 0) return new Map();
   const rows = (await db.query<DeliveryExtra>({
-    name: 'uic5-delivery-columns',
+    name: 'uic8-delivery-columns',
     text: `WITH page AS (
              SELECT o.id, o.business_day_id, o.customer_phone, o.delivery_address, pr.name AS planned_rider_name, COALESCE(rh.rider_id, pr.id) AS any_rider_id, rd.phone AS rider_phone,
-                    rh.id AS handover_id, rh.slip_id, rh.status AS handover_status, sl.handed_at, rh.due_at, rh.delivered_at, rh.settled_at,
+                    rh.id AS handover_id, rh.slip_id, rh.status AS handover_status, sl.handed_at, rh.due_at, rh.delivered_at, COALESCE(rh.returned_at, rh.settled_at) AS back_at,
                     COALESCE(rh.return_minutes, da.return_minutes)::int AS target_minutes${STEP_COLUMNS}
              FROM pos_order o
              CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE t.status = 'READY')::int AS ready FROM kds_ticket t WHERE t.order_id = o.id) tk
@@ -220,13 +220,13 @@ export async function readDeliveryColumns(db: Db, branchId: string, orderIds: re
              WHERE o.branch_id = $1 AND o.id = ANY($2::uuid[])),
            average AS (
              SELECT h.rider_id, h.business_day_id, count(*)::int AS orders,
-                    round(avg(extract(epoch FROM h.settled_at - s.handed_at)) / 60)::int AS minutes
+                    round(avg(extract(epoch FROM COALESCE(h.returned_at, h.settled_at) - s.handed_at)) / 60)::int AS minutes
              FROM pos_rider_handover h JOIN pos_rider_slip s ON s.id = h.slip_id
-             WHERE h.branch_id = $1 AND h.status = 'SETTLED'
+             WHERE h.branch_id = $1 AND COALESCE(h.returned_at, h.settled_at) IS NOT NULL
                AND (h.rider_id, h.business_day_id) IN (SELECT any_rider_id, business_day_id FROM page WHERE any_rider_id IS NOT NULL)
              GROUP BY h.rider_id, h.business_day_id)
            SELECT p.id, p.customer_phone, p.delivery_address, p.kitchen_step, p.planned_rider_name, p.rider_phone, p.handover_id, p.slip_id, p.handover_status,
-                  ${ts('p.handed_at')} AS handed_at, ${ts('p.due_at')} AS due_at, ${ts('p.delivered_at')} AS delivered_at, ${ts('p.settled_at')} AS back_at,
+                  ${ts('p.handed_at')} AS handed_at, ${ts('p.due_at')} AS due_at, ${ts('p.delivered_at')} AS delivered_at, ${ts('p.back_at')} AS back_at,
                   p.target_minutes, a.minutes AS rider_avg_minutes, a.orders AS rider_orders
            FROM page p LEFT JOIN average a ON a.rider_id = p.any_rider_id AND a.business_day_id = p.business_day_id`,
     values: [branchId, orderIds],

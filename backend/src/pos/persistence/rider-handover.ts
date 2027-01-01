@@ -25,6 +25,7 @@ import { readOrderCards, readOrderRow } from './order-sql.js';
 import { consumeReadyLines, lockOrderTickets, markDoneInTransaction, openTicketsOf } from './order-write.js';
 import { unpaidReceipt } from './receipt-sql.js';
 import { mapRiderRace, riderInactive } from './rider-race.js';
+import { writeRiderReturn } from './rider-return.js';
 import { brief, readHandoversOfOrders, readRiderRow, readSlip } from './rider-sql.js';
 import { riderNotFound } from './rider-store.js';
 import { ts } from './sql-time.js';
@@ -205,6 +206,8 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
     // (10) the slip, then per order: Done, hand-over, the scheduled alert; the change; the audit.
     const slipNumber = await drawDocNumber(client, auth.branchId, 'RIDER_SLIP');
     const slipId = randomUUID();
+    // UI Counter 8 (PKQ-379): he takes the next order, so he is back from the last one. Before the slip's own rows exist.
+    await writeRiderReturn(client, auth, riderId, slipId);
     const slip = (await client.query<{ handed_at: string; handed_by_name: string }>({
       name: 'pos4-insert-slip',
       text: `WITH ins AS (

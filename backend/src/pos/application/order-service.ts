@@ -41,11 +41,12 @@ const viewDeliveryRow = (auth: AuthContext, row: DeliveryListRow): DeliveryListR
 });
 
 /**
- * UI Counter 5: a filter by the rider-out or delivered time, or by Delivered, is refused without pos.rider.view: the row
+ * UI Counter 5: a filter by the rider-out or delivered time, or by Delivered or (UI Counter 8) Entered, is refused without pos.rider.view: the row
  * hides those times, and a filter would give them away (security review MINOR-1).
  */
 function guardRiderFilters(auth: AuthContext, filters: OrderFilters): void {
-  if (filters.date_of === 'RIDER_OUT' || filters.date_of === 'DELIVERED' || filters.delivery_step === 'DELIVERED' || filters.delivery_step === 'NOT_DELIVERED') {
+  const step = filters.delivery_step;
+  if (filters.date_of === 'RIDER_OUT' || filters.date_of === 'DELIVERED' || step === 'DELIVERED' || step === 'NOT_DELIVERED' || step === 'ENTERED' || step === 'NOT_ENTERED') {
     requirePermission(auth, 'pos.rider.view');
   }
 }
@@ -161,7 +162,7 @@ export class OrderService {
     guardRiderFilters(auth, filters);
     const counts = (await this.repository.deliveryCounts(filters, auth))
       ?? (Object.fromEntries([...KITCHEN_STEPS, ...DELIVERY_STEPS].map(step => [step, 0])) as DeliveryCounts);
-    return seesRiders(auth) ? counts : { ...counts, DELIVERED: null, NOT_DELIVERED: null };
+    return seesRiders(auth) ? counts : { ...counts, DELIVERED: null, NOT_DELIVERED: null, ENTERED: null, NOT_ENTERED: null };
   }
 
   /**
@@ -197,7 +198,7 @@ export class OrderService {
     const history = await this.repository.orderHistory(orderId, auth);
     if (!history) throw new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
     const viewer = { seesRiders: seesRiders(auth), seesCredit: seesCredit(auth), userId: auth.userId, can: (code: string) => hasPermission(auth, code) };
-    return { order_id: orderId, order_number: history.order_number, events: history.events.map(row => viewHistoryEvent(row, viewer)), server_time: history.server_time };
+    return { order_id: orderId, order_number: history.order_number, events: history.events.filter(row => viewer.seesRiders || row.kind !== 'RIDER_RETURNED').map(row => viewHistoryEvent(row, viewer)), server_time: history.server_time };
   }
 
   getOrder(context: unknown, id: unknown): Promise<PosOrder> {

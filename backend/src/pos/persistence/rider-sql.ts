@@ -33,16 +33,22 @@ export async function listAreas(db: Db, branchId: string, active: boolean | unde
   })).rows;
 }
 
-/** One rider with what he owes now (5.3): OUT hand-overs + change not back. */
+/**
+ * One rider with what he owes now (5.3): OUT hand-overs + change not back. UI Counter 8: `away` = OUT without a return, the only
+ * ones that can be late; a returned order is still owed.
+ */
 const RIDER_ROW_SELECT = `SELECT r.id, r.name, r.phone, r.note, r.active,
   COALESCE(h.n, 0) AS out_orders, COALESCE(h.due, 0)::numeric(14,2)::text AS orders_due,
   COALESCE(c.amount, 0)::numeric(14,2)::text AS change_out,
   (COALESCE(h.due, 0) + COALESCE(c.amount, 0))::numeric(14,2)::text AS outstanding,
   ${ts('LEAST(h.oldest, c.oldest)')} AS oldest_handed_at, ${ts('h.next_due')} AS next_due_at,
+  COALESCE(h.away, 0) AS away_orders, ${ts('h.away_since')} AS away_since, CASE WHEN h.away = 0 THEN ${ts('h.returned_at')} END AS returned_at,
   pos_rider_debt(r.id)::text AS debt,
   r.live_version::text AS live_version
 FROM pos_rider r
-LEFT JOIN LATERAL (SELECT count(*)::int AS n, sum(x.amount_due) AS due, min(x.due_at) AS next_due, min(s.handed_at) AS oldest
+LEFT JOIN LATERAL (SELECT count(*)::int AS n, sum(x.amount_due) AS due, min(s.handed_at) AS oldest,
+                          min(x.due_at) FILTER (WHERE x.returned_at IS NULL) AS next_due, count(*) FILTER (WHERE x.returned_at IS NULL)::int AS away,
+                          min(s.handed_at) FILTER (WHERE x.returned_at IS NULL) AS away_since, max(x.returned_at) AS returned_at
                    FROM pos_rider_handover x JOIN pos_rider_slip s ON s.id = x.slip_id
                    WHERE x.rider_id = r.id AND x.status = 'OUT') h ON true
 LEFT JOIN LATERAL (SELECT sum(s.change_amount) AS amount, min(s.handed_at) AS oldest FROM pos_rider_slip s
@@ -88,7 +94,8 @@ const HANDOVER_SELECT = `SELECT h.id, h.slip_id, sl.slip_number::int AS slip_num
   h.status, ${ts('h.settled_at')} AS settled_at, to_char(d.business_date, 'YYYY-MM-DD') AS business_date,
   CASE WHEN t.id IS NULL THEN NULL ELSE jsonb_build_object('id', t.id, 'receipt_number', t.receipt_number, 'received_by_name', tu.display_name,
     'counter_name', tc.name) END AS receipt,
-  ${ts('h.delivered_at')} AS delivered_at, dvu.display_name AS delivered_by_name
+  ${ts('h.delivered_at')} AS delivered_at, dvu.display_name AS delivered_by_name,
+  ${ts('h.returned_at')} AS returned_at, rtu.display_name AS returned_by_name
 FROM pos_rider_handover h
 JOIN pos_rider_slip sl ON sl.id = h.slip_id
 JOIN pos_rider r ON r.id = h.rider_id
@@ -100,7 +107,8 @@ LEFT JOIN pos_rider_settlement t ON t.id = h.settlement_id
 LEFT JOIN app_user tu ON tu.id = t.received_by
 LEFT JOIN pos_shift tsh ON tsh.id = t.shift_id
 LEFT JOIN pos_counter tc ON tc.id = tsh.pos_counter_id
-LEFT JOIN app_user dvu ON dvu.id = h.delivered_by`;
+LEFT JOIN app_user dvu ON dvu.id = h.delivered_by
+LEFT JOIN app_user rtu ON rtu.id = h.returned_by`;
 
 interface HandoverDb extends Omit<RiderHandover, 'tax'> {
   tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; tax_amount: string | null;
@@ -136,6 +144,9 @@ async function outHandoversOfRider(db: Db, riderId: string): Promise<RiderHandov
     name: 'pos4-rider-out-handovers', text: `${HANDOVER_SELECT} WHERE h.rider_id = $1 AND h.status = 'OUT' ORDER BY h.due_at, h.id`, values: [riderId],
   })).rows.map(toHandover);
 }
+
+/** UI Counter 8: those of them without a return. */
+export const awayHandoversOfRider = async (db: Db, riderId: string) => (await outHandoversOfRider(db, riderId)).filter(h => h.returned_at === null);
 
 const CHANGE_SELECT = `SELECT s.id AS slip_id, s.slip_number::int AS slip_number, s.change_amount::text AS amount, ${ts('s.handed_at')} AS handed_at,
   u.display_name AS handed_by_name, c.name AS counter_name, r.name AS rider_name

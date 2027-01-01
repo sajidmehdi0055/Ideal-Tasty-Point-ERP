@@ -103,8 +103,10 @@ export function trailLine(event: TrailEvent, all: readonly TrailEvent[]): TrailL
       return line('Rider ko diya', join(text(d.rider_name), d.paid_before === true ? 'Pehle se paid' : rs(d.amount_due), event.counter_name));
     case 'RIDER_DELIVERED':
       return line('Delivered', join(text(d.rider_name)));
+    case 'RIDER_RETURNED':
+      return line('Rider wapas aaya', join(text(d.rider_name)));
     case 'RIDER_RECEIVED':
-      return line('Rider wapas aaya', join(text(d.rider_name), rs(d.amount), event.counter_name));
+      return line('Rider se paise liye', join(text(d.rider_name), rs(d.amount), event.counter_name));
     case 'RIDER_WRITTEN_OFF':
       return line('Rider ka hisaab maaf kiya', join(text(d.rider_name), rs(d.amount), why(d.reason)), { tone: 'danger' });
     case 'RIDER_HANDOVER_CANCELLED':

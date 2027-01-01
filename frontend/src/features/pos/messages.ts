@@ -511,6 +511,9 @@ export function describePos4(error: ApiError): string | null {
       return `There is not that much cash in your drawer${money(details.expected_cash)}. Give less change.`;
     case 'ORDER_WITH_RIDER':
       return `This order is out with ${typeof details.rider_name === 'string' ? details.rider_name : 'a rider'}. Receive the money from the rider (Riders → Payment received).`;
+    // UI Counter 8: "Rider wapas".
+    case 'RIDER_OUT_CHANGED':
+      return 'Rider is beech naya order le kar nikla hai. List dobara parhi gayi: phir se dekh kar dabayein.';
     case 'HANDOVER_NOT_OUT':
       return 'This order was already received from the rider or put in Due orders, at this or another POS.';
     case 'HANDOVER_OTHER_RIDER':
@@ -688,11 +691,11 @@ export const PLACE_TEXT = {
 
 /**
  * Mahir 2.8: the message of a failed "Delivered". HANDOVER_NOT_OUT here means the order is no longer out with the
- * rider (received, written off or cancelled), not only received.
+ * rider (back, received, written off or cancelled), not only received.
  */
 export function describeDeliveredError(error: unknown): string {
   if (error instanceof ApiError && error.code === 'HANDOVER_NOT_OUT') {
-    return `This order is no longer out with the rider (received, written off or cancelled). ${codeSuffix(error)}`;
+    return `This order is no longer out with the rider (back, received, written off or cancelled). ${codeSuffix(error)}`;
   }
   return describePosError(error);
 }

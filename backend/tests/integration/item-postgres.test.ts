@@ -168,6 +168,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310870_activity_hide_customer_days',
       '202612310900_staff_record',
       '202612310930_activity_follow_up_calls',
+      '202612310950_pos_rider_return',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.

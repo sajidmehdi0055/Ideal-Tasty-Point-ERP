@@ -60,6 +60,8 @@ export function registerPosRiderRoutes(app: FastifyInstance, repository: PosRide
     replayed(reply, replay);
     return reply.code(200).send({ handover });
   });
+  /* UI Counter 8: "Rider wapas", the time he came back (no money). */
+  app.post<IdParams>('/api/pos/riders/:id/return', async request => ({ rider: await service.returnRider(await auth(request), request.params.id, request.body) }));
   app.get('/api/pos/dispatcher', async request => service.dispatcher(await auth(request), request.query));
 
   /* Mahir parity 9.3 (mahir-9.3-rider-hub-contract.md 3): the rider hub's reads. */
