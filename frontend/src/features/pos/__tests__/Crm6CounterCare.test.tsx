@@ -314,6 +314,26 @@ describe('CRM-6 R-5: allergy, "Pichli dafa kaha tha" and "Hamesha ki pasand" in 
     expect(screen.getByTestId('cart-remark-kitchen')).toHaveTextContent('Kitchen: Extra chutney');
   });
 
+  it('a small screen: another customer starts closed; a failed read of the last orders stays visible while closed', async () => {
+    stubMatchMedia({ low: true });
+    stubApi({ 'GET /api/pos/customers/cu1/history': () => apiError(500, 'INTERNAL_ERROR', 'Server down'), 'GET /api/pos/customers/cu2/history': () => json(history([], ALI_CARE)) });
+    const user = userEvent.setup();
+    const strip = (customer: CounterCustomer) => (
+      <ToastProvider>
+        <CustomerCareStrip customer={customer} canRead onEdit={null} kitchenRemark="" onKitchenRemark={() => {}} />
+      </ToastProvider>
+    );
+    const { rerender } = render(strip(ALI_CARE));
+    expect(await screen.findByTestId('care-last-error')).toHaveTextContent('Pichli dafa ki baat nahi mili');
+    expect(screen.getByTestId('care-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await user.click(screen.getByTestId('care-toggle'));
+    expect(screen.getByTestId('care-preference')).toBeInTheDocument();
+    rerender(strip({ ...ALI_CARE, id: 'cu2' }));
+    expect(screen.getByTestId('care-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('care-preference')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('care-last-error')).not.toBeInTheDocument());
+  });
+
   it('C: a customer with no allergy, preference or last-time text gets no box, only "+ Allergy ya pasand likhein"', async () => {
     stub(ALI_PLAIN, { 'GET /api/pos/customers/cu1/history': () => json(history([historyOrder({ lines: [{ ...historyOrder().lines[0]!, instruction: null }] })], ALI_PLAIN)) });
     const user = await openCounter();
