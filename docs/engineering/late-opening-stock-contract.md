@@ -12,7 +12,7 @@ At the month close, in the same entry as P11 (`STOCK_MONTH`, `COUNT_n`): **`STOC
 **Why not an event of its own (`STOCK_OPENING` through `acc_post_event`):** it would fix the amount minutes after typing, when the rate is often not known or not final. Default price corrected from 500 to 600 before the month end: entry 10,000, closing 12,000, food −2,000 again. No rate yet: nothing to post, and the later rate brings the fault back. At the close both sides use one rate. It also needs no new event kind, skip, pending reason, lock rule or `source_ref`: the entry opens its month, as P11 does. Price of it: until the close the Owner's capital does not show the goods; the preview does.
 
 ## 2. Which rate
-**One rule for both sides:** the late opening stock and the closing stock (so also the opening entry of 10.2) value goods by the same rule, and by what the average cost itself took them for. So goods that still lie there add exactly 0 to the food, in whatever order months are closed, reopened and prices changed.
+**One rule for both sides:** the late opening stock and the closing stock (so also the opening entry of 10.2) value goods by the same rule, and by what the average cost itself took them for. So goods that still lie there add exactly 0 to the food, also when the default price is changed after their first receipt; a change before it is the first known limit of section 2.
 
 | The item, when the goods were typed (or at the month's end, for the closing stock) | Rate |
 |---|---|
@@ -33,7 +33,8 @@ The quantity is the whole typed quantity: what was eaten since is food, at that 
 - **Other readers** (places not counted) use quantities only. The dashboard does not read it.
 
 **Known limits**
-- **Default price changed and no receipt ever came:** each close takes the price of that moment, on both sides. Both months closed after the change: nothing in the food. The earlier one closed at the old price: the later one shows the change as food cost (more price = below zero, warning "Kisi item ka rate badla"), for all stock valued by default price, as since 10.4. Reopening the earlier month moves it to the capital.
+- **Default price changed before the item's first receipt (or none ever came):** each close takes the price of that moment, on both sides. Both months closed after the change: nothing in the food. The earlier one closed at the old price: the later one shows the change as food cost (more price = below zero, warning "Kisi item ka rate badla"), for all stock valued by default price, as since 10.4. Reopening the earlier month and closing it again moves it to the capital (tried: 10 at 50, closed, price 90, receipt, next month closed: food -400; both closed again: 0).
+- **The same for the opening entry (10.2):** when the default price changes after it was saved and before the item's first receipt, the difference goes into the food (20 x 400 = 8,000 in QA's probe). Reopening the month does not settle it; "Durust karein" on the opening balances does, while the start month is open. So: set the default prices before the opening stock is written, and correct the opening balances when one is corrected later.
 - **All used before the first receipt and the default price changed since:** today's default price (100 used at 50, now 80: capital and food 8,000, not 5,000). Stock is right; capital and food are both too high by the same amount.
 - **Why not the price history in `inventory_audit`:** it would settle both, but a price given or corrected after the day would no longer reach the preview (the way 10.2 asks for it), and the runtime role may not read it. Not for this fix.
 
@@ -122,3 +123,6 @@ Dates come from today (`accountsDays`, as in [the Due contract](month-close-due-
 **Deploy:** backup, migration, `runtime-grants.sql`, API and screens together. **Recovery:** Down while no close took such stock, with program and grants script of the release before; after that only forward.
 
 **Q-1 for the owner (not blocking):** an opening quantity typed wrong is corrected by a stock adjustment, and that difference stays in the food cost. Should it go to the Owner's capital too? DEFAULT: as today.
+
+## 10. Record
+5dd0038e: Security PASS WITH NOTES, QA FAIL (a default price changed after a receipt: capital 18,000 for 10,000). Corrected with one rate rule for both sides. 067df786: Security PASS WITH NOTES, QA PASS WITH NOTES, no MINOR or higher open (backend unit 1984, chosen integration 434, frontend 297; items with an average exactly as on main 8a0ad900). After it only this text. Left as notes: no test kills the branch filter inside the rate helper (both callers pass items of their own branch) nor the "fewest decimals" step; the helper's division has no `NULLIF` (not reachable with real rows). Full suites: at the merge.
