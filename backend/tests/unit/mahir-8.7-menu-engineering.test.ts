@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ClosedDayCache } from '../../src/pos/domain/closed-day-cache.js';
 import { menuEngineeringCsv } from '../../src/pos/domain/menu-engineering-csv.js';
 import {
-  categorySum, earnsFrom, figuresOf, groupOf, menuEngineeringQuerySchema, sellsFrom, type MenuEngineeringReport, type MenuRow, type Sold,
+  categorySum, earnsFrom, figuresOf, groupOf, menuEngineeringQuerySchema, sellsFrom, taxNote, type MenuEngineeringReport, type MenuRow, type Sold,
 } from '../../src/pos/domain/menu-engineering.js';
 
 /** Mahir 8.7 (docs/engineering/mahir-8.7-menu-engineering-contract.md M-9 to M-12, AC-5, AC-9): the group rule, the query and the CSV. */
@@ -116,7 +116,7 @@ describe('the CSV', () => {
     totals: { quantity: 2, sale: '20.00', cost: '8.00', cost_pct: '40.0', profit: '12.00', share: '100.0', profit_each: '6.00', items: 1, no_recipe: 1, no_rate: 1, profit_pct: '60.0' },
     groups: [], categories: [], rows: [row({}), row({ name: '=1+1', category: '@x', size: '+S', ...none, state: 'NO_RECIPE', previous_group: null }), row({ ...none, state: 'NO_RATE', previous_group: 'NOT_SOLD' }),
       row({ ...none, state: 'NOTHING_LEFT', quantity: 0, previous_group: 'SELLS' }), row({ group: 'ALONE', previous_group: 'ALONE' })],
-    apart: { items: 3, sale: '60.00' }, server_time: 'now',
+    apart: { items: 3, sale: '60.00' }, item_sale: '85.00', tax: '0.00', server_time: 'now',
     addons: { sale: '5.00', cost: null, profit: null, without_cost: 1, rows: [{ key: 'a', name: '-Dip', state: 'NO_RECIPE', quantity: 1, sale: '5.00', price: '5.00', cost: null, profit_each: null, profit: null }] }, ...extra,
   });
   const lines = (r: MenuEngineeringReport) => menuEngineeringCsv(r).replace(/^\ufeff/, '').trimEnd().split('\r\n');
@@ -136,6 +136,13 @@ describe('the CSV', () => {
     ]);
     expect(all.slice(9).map(x => x.slice(0, 5))).toEqual(['NOTE,', 'NOTE,', 'NOTE,']);
     expect(all[9]).toContain('nuqsan mein bikne wala item kabhi Star nahi hota. Jis category mein muqable ke liye ek hi item ho');
+  });
+  it('the bills\' tax (T-6, T-7): one note before the others when there was some, else the file as it was', () => {
+    const [without, with_] = [lines(report()), lines(report({ item_sale: '2000.00', tax: '204.50' }))];
+    expect(with_.filter(x => !without.includes(x))).toEqual([expect.stringMatching(/^NOTE,"Item sale Rs 2,000\.00 − bill ka tax Rs 204\.50 = Rs 1,795\.50 \(poori report\)",/)]);
+    expect(with_.filter(x => !x.includes('bill ka tax Rs'))).toEqual(without);
+    expect(with_.at(-4)).toContain('bill ka tax');
+    expect(taxNote({ item_sale: '1234567.89', tax: '0.01' })).toBe('Item sale Rs 1,234,567.89 − bill ka tax Rs 0.01 = Rs 1,234,567.88 (poori report)');
   });
   it('no row for items without a cost when there are none', () => {
     expect(lines(report({ rows: [row({})], apart: { items: 0, sale: '0.00' } })).some(x => x.startsWith('APART'))).toBe(false);

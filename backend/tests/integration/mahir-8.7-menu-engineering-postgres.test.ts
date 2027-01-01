@@ -81,6 +81,8 @@ describe('AC-1: the sale is Item sale\'s', () => {
       expect([more, r.rows.map(pick).sort()]).toEqual([more, expected.sort()]);
       expect([more, addMoney([r.totals.sale, r.apart.sale, r.addons.sale])]).toEqual([more, sale.total.amount]);
       expect(r).toMatchObject({ days: to - from + 1, open: to === 2, category_options: sale.category_options });
+      // Day 2 and 3 have a tax added on top: nothing is taken out (contract 10, T-1).
+      expect([r.item_sale, r.tax]).toEqual([sale.total.amount, '0.00']);
       // An add-on of items in two categories is one row here.
       const cheese = sale.groups.flatMap((g: Json) => g.rows).filter((x: Json) => x.kind === 'ADDON') as Json[];
       expect(r.addons.rows.map((x: Json) => [x.key, x.quantity, x.sale])).toEqual(cheese.length === 0 ? []

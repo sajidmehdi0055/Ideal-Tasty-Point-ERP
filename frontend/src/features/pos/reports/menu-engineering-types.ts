@@ -82,5 +82,8 @@ export interface MenuEngineeringReport {
   apart: { items: number; sale: Money };
   /** Of the whole report, whatever category or group is shown. */
   addons: { sale: Money; cost: Money | null; profit: Money | null; without_cost: number; rows: { key: string; name: string }[] };
+  /** Of the whole report: Item sale's total, and the bills' tax in it; every other figure is without that tax. */
+  item_sale: Money;
+  tax: Money;
   server_time: string;
 }

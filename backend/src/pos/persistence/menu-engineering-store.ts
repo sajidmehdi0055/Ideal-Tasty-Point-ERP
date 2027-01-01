@@ -10,7 +10,7 @@ import {
   type MenuEngineeringReport, type MenuPlace, type MenuRow, type Sold,
 } from '../domain/menu-engineering.js';
 import { ORDER_TYPES, type OrderType } from '../domain/order-types.js';
-import { average, share, type ReportDay } from '../domain/sales-report.js';
+import { addMoney, average, share, type ReportDay } from '../domain/sales-report.js';
 import { frame, groupBy, head, itemRows, RANGE_OF_ORDERS, readEntries, readNames, type Names } from './item-sales-store.js';
 import { m, n } from './report-store.js';
 import { dates } from './sales-list-store.js';
@@ -19,7 +19,7 @@ import { many, read, readDays, readDaysBefore, serverTime, type Db, type Row } f
 /**
  * Mahir 8.7 (docs/engineering/mahir-8.7-menu-engineering-contract.md): "Menu engineering", in one REPEATABLE READ READ ONLY
  * transaction, as at each day's close (else now). The sale is Item sale's own entries and rows (M-1); what a unit costs
- * comes from Inventory's menu cost read contract (M-5).
+ * comes from Inventory's menu cost read contract (M-5). What the bill's tax takes of a price is not sale here (contract 10).
  */
 
 type Costs = Awaited<ReturnType<typeof readMenuUnitCosts>>;
@@ -27,6 +27,8 @@ type Costs = Awaited<ReturnType<typeof readMenuUnitCosts>>;
 /** One entry of Item sale by order type: an item, a deal, a part of a deal (its own size and net pieces) or an add-on. Ids and figures only. */
 interface SoldEntry {
   order_type: OrderType; item_id: string; size_id: string; part_size_id: string | null; addon_id: string | null; quantity: number; part_quantity: number; paisa: bigint;
+  /** What of `paisa` is the tax of its bill or slip (T-2 to T-4). */
+  tax: bigint;
 }
 export type SoldDay = readonly SoldEntry[];
 
@@ -36,13 +38,13 @@ async function soldOfDays(db: Db, auth: AuthContext, days: readonly ReportDay[],
   const sold = new Map(days.map((day): [string, SoldDay] => [day.id, kept(day) ?? []]));
   const missing = days.filter(day => kept(day) === undefined);
   if (missing.length === 0) return sold;
-  const { entries } = await readEntries(db, 'menu-engineering', auth, missing, { from: '', to: '' }, ['day_id', 'order_type', 'item_id', 'size_id', 'part_size_id', 'addon_id'], null);
+  const { entries } = await readEntries(db, 'menu-engineering', auth, missing, { from: '', to: '' }, ['day_id', 'order_type', 'item_id', 'size_id', 'part_size_id', 'addon_id'], null, true);
   const byDay = groupBy(entries, x => String(x.day_id));
   const id = (value: unknown) => (value === null ? null : String(value));
   for (const day of missing) {
     const list = (byDay.get(day.id) ?? []).map((x): SoldEntry => ({
       order_type: x.order_type as OrderType, item_id: String(x.item_id), size_id: String(x.size_id), part_size_id: id(x.part_size_id), addon_id: id(x.addon_id),
-      quantity: n(x.quantity), part_quantity: n(x.part_quantity), paisa: signedPaisa(m(x.amount)),
+      quantity: n(x.quantity), part_quantity: n(x.part_quantity), paisa: signedPaisa(m(x.amount)), tax: signedPaisa(m(x.tax)),
     }));
     sold.set(day.id, list);
     if (day.status === 'CLOSED') closedDays.set(day.id, list);
@@ -50,7 +52,7 @@ async function soldOfDays(db: Db, auth: AuthContext, days: readonly ReportDay[],
   return sold;
 }
 
-/** The entries of a period, its days together, as Item sale's rows are made of. */
+/** The entries of a period, its days together, as Item sale's rows are made of; `amount` is without `tax`. */
 function entriesOf(days: readonly ReportDay[], sold: ReadonlyMap<string, SoldDay>, orderType: OrderType | undefined): Row[] {
   const sums = new Map<string, SoldEntry>();
   for (const day of days) {
@@ -63,10 +65,11 @@ function entriesOf(days: readonly ReportDay[], sold: ReadonlyMap<string, SoldDay
         sum.quantity += x.quantity;
         sum.part_quantity += x.part_quantity;
         sum.paisa += x.paisa;
+        sum.tax += x.tax;
       }
     }
   }
-  return [...sums.values()].map(({ paisa: amount, ...x }) => ({ ...x, amount: money(amount) }));
+  return [...sums.values()].map(({ paisa: amount, tax, ...x }) => ({ ...x, amount: money(amount - tax), tax: money(tax) }));
 }
 /** What an entry uses the recipe of: an add-on itself, the size of a deal's part, an item's size; a deal's own line of none. */
 const recipeOf = (x: Row, names: Names): string | null => {
@@ -168,6 +171,7 @@ export async function menuEngineeringReport(pool: Pool, auth: AuthContext, query
       return soldThen(x) ? then.get(x.row.key)!.group : newSizes.has(x.row.key) ? 'NEW' : 'NOT_SOLD';
     };
 
+    const tax = addMoney(entries.map(x => m(x.tax)));
     // M-10: the averages and the shares are of the whole report; category and group only choose what is shown.
     const whole = all.reduce((sum, x) => sum + (x.group === null ? 0n : profitOf(x)), 0n);
     const shown = all.filter(x => (query.category_id === undefined || x.category_id === query.category_id)
@@ -209,7 +213,7 @@ export async function menuEngineeringReport(pool: Pool, auth: AuthContext, query
         };
       }),
       apart: { items: apart.length, sale: money(apart.reduce((sum, x) => sum + x.sale, 0n)) },
-      addons: addonsOf(entries, names, costs), server_time: await serverTime(client),
+      addons: addonsOf(entries, names, costs), item_sale: addMoney([...entries.map(x => m(x.amount)), tax]), tax, server_time: await serverTime(client),
     };
   });
 }

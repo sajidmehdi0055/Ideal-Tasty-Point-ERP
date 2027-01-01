@@ -4,12 +4,13 @@ import { EmptyState, ErrorState, LoadingState } from '../../../design-system/com
 import { queryString } from '../../../lib/paging';
 import { FOOD_COST_PATH } from '../../stock/reports/shared';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
+import { fromPaisa, paisaOf } from '../money';
 import { GroupGrid, Mark, MarkedLine, sized, Strong, Under } from './cancel-discount-parts';
 import { averageText, CategoryNote, DEALS, DEALS_NAME, FilterChoice, labelOf, percent, useOptions, wholePercent } from './item-sales-parts';
 import { MenuChart } from './MenuChart';
 import type { GroupFilter, MenuCategory, MenuEngineeringFilters, MenuEngineeringReport, MenuGroup, MenuPlace, MenuRow, MenuView } from './menu-engineering-types';
 import { downloadMenuEngineeringCsv, getMenuEngineering } from './sales-api';
-import { amount, count, isNegative, spanText } from './sales-format';
+import { amount, count, isNegative, isZero, spanText } from './sales-format';
 import {
   Card, Choice, Kpi, KpiGrid, Note, OrderTypeChoice, orderTypeOf, ReportGate, ReportHeader, Sheet, Signed, useDayRange, useFilterAddress, useReport, ViewFilters, type SheetColumn,
 } from './sales-parts';
@@ -125,10 +126,20 @@ const To = ({ to, children }: { to: string | null; children: ReactNode }) =>
     </Link>
   );
 
+/** "Rs 2,000.00": with its paisa, so that the line adds up as it reads. */
+const exact = (value: string) => { const text = amount(value); return `Rs ${text.includes('.') ? text : `${text}.00`}`; };
+/** The figures below are without the tax of the bills; only when there was one in the prices. */
+const TaxNote = ({ report: { item_sale, tax } }: Pick<BodyProps, 'report'>) => isZero(tax) ? null : (
+  <p className="leading-normal font-semibold text-ink-secondary print:text-[9.5px]" data-testid="tax-note">
+    Item sale {exact(item_sale)} − bill ka tax {exact(tax)} = {exact(fromPaisa(paisaOf(item_sale) - paisaOf(tax)))} (poori report)
+  </p>
+);
+
 function Body({ report, addressOf }: BodyProps) {
   const props = { report, addressOf };
   return (
     <>
+      <TaxNote report={report} />
       {report.view === 'items' ? <ItemsView {...props} /> : report.category_id !== null ? <CategoryView {...props} /> : <SummaryView {...props} />}
       <Card title="Yeh hisaab kaise bana">
         <p className="leading-relaxed text-ink-secondary print:text-[9.5px]" data-testid="rule-note">

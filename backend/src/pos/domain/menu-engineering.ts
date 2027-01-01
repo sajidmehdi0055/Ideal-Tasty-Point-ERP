@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { formatRs } from '../../platform/text/money.js';
 import { money } from './bill-math.js';
 import { DEALS, type Option } from './item-sales.js';
 import { ORDER_TYPES, type OrderType } from './order-types.js';
-import { average, range, share } from './sales-report.js';
+import { average, range, share, subtractMoney } from './sales-report.js';
 import { idSchema } from './schemas.js';
 
 /**
@@ -17,6 +18,11 @@ export const CLOSED_DAYS_KEPT = 400;
 
 /** M-9 to M-11, M-1: on the page, in its print and in its CSV. */
 export const RULE_NOTE = 'Har item ka muqabla apni category ke items se hota hai. "Zyada bikta hai" = category ki ausat bikri ke 70% ya us se zyada. "Achha munafa" = fi item bachat category ki ausat bachat ke barabar ya zyada; nuqsan mein bikne wala item kabhi Star nahi hota. Jis category mein muqable ke liye ek hi item ho, us par "Muqabla nahi" likha hai. Bachat = bikri ki ausat qeemat − recipe ki lagat. Discount (bill ya item ka), delivery charge aur tax is mein nahi.';
+/** "Rs 2,000.00": with its paisa, so that the line adds up as it reads. */
+const rupees = (value: Money) => { const text = formatRs(value); return text.includes('.') ? text : `${text}.00`; };
+/** T-6: only where a tax was taken out (T-7). */
+export const taxNote = ({ item_sale, tax }: Pick<MenuEngineeringReport, 'item_sale' | 'tax'>): string | null =>
+  tax === '0.00' ? null : `Item sale ${rupees(item_sale)} − bill ka tax ${rupees(tax)} = ${rupees(subtractMoney(item_sale, tax))} (poori report)`;
 /** M-8 (PKQ-185). */
 export const COST_NOTE = 'Lagat aaj ki recipe aur aaj ke average rate se hai, bikne wale din ki nahi; pichli muddat bhi isi lagat se hai.';
 
@@ -83,6 +89,8 @@ export interface MenuEngineeringReport {
   apart: { items: number; sale: Money };
   /** M-2: of the whole report, whatever category or group is shown; cost and profit null while one has no known cost. */
   addons: { sale: Money; cost: Money | null; profit: Money | null; without_cost: number; rows: MenuAddon[] };
+  /** T-6, of the whole report: Item sale's total, and the tax in it that every figure above is without. */
+  item_sale: Money; tax: Money;
   server_time: string;
 }
 

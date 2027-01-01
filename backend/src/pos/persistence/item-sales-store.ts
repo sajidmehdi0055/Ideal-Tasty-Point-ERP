@@ -29,13 +29,37 @@ export const RANGE_OF_ORDERS = `${MANY_ORDERS}; SET LOCAL random_page_cost = 1`;
 type Dimension = 'category_id' | 'department' | 'item_id' | 'size_id' | 'part_size_id' | 'addon_id' | 'order_type' | 'day_id' | 'hour' | 'own_date';
 
 /**
+ * Menu engineering without the bill's tax (docs/engineering/mahir-8.7-menu-engineering-contract.md 10, T-1 to T-4).
+ * p = the tax included in an order's prices as at its day's close: of its bill when paid by then, else of the slip it was out
+ * or in Due with by then (pos_order_slip keeps it when it is paid or put in Due later). s = the order's sale and, line by line
+ * in a fixed order, the sale up to each entry. et = the entries with their part of the items' tax: the rounded tax up to this
+ * entry less that before it, so that the parts add up to the order's.
+ */
+const TAX_OF_ENTRIES = `
+p AS MATERIALIZED (
+  SELECT b.order_id, b.tax_amount, b.discount_total, b.delivery_charge FROM o JOIN pos_bill b ON b.order_id = o.id AND b.paid_at <= o.at WHERE b.tax_mode = 'INCLUSIVE'
+  UNION ALL
+  SELECT h.order_id, h.tax_amount, h.discount_total, h.delivery_charge
+  FROM o JOIN pos_order_slip h ON h.order_id = o.id AND h.due_at - make_interval(mins => h.return_minutes) <= o.at
+  WHERE h.tax_mode = 'INCLUSIVE' AND NOT EXISTS (SELECT 1 FROM pos_bill b WHERE b.order_id = o.id AND b.paid_at <= o.at)),
+s AS (
+  SELECT e.*, p.tax_amount, p.discount_total, p.delivery_charge, sum(e.amount) OVER (PARTITION BY e.order_id) AS sale,
+         sum(e.amount) OVER (PARTITION BY e.order_id ORDER BY e.line_id, e.addon_id NULLS FIRST ROWS UNBOUNDED PRECEDING) AS upto
+  FROM e LEFT JOIN p ON p.order_id = e.order_id),
+it AS (
+  SELECT s.*, CASE WHEN sale > discount_total THEN round(tax_amount * (sale - discount_total) / (sale - discount_total + delivery_charge), 2) ELSE 0 END AS items_tax FROM s),
+et AS (
+  SELECT it.*, CASE WHEN items_tax > 0 THEN round(items_tax * upto / sale, 2) - round(items_tax * (upto - amount) / sale, 2) ELSE 0 END AS tax FROM it),`;
+
+/**
  * f = the sale as entries: every item and deal line without its add-ons (its net value less theirs, I-4), and every
  * add-on of it. What a part of a deal adds is the deal's (I-3). $1 the branch, $2 the days, $3 NULL (no shifts chosen),
  * then the filters, each NULL for none: $4 order type (the order is read only where needed), $5 department ('deals'), $6 category, $7 name,
  * $8 waiter (Mahir 8.5 T-7: the dine-in orders of that waiter, 'none' = of no waiter).
  * w = when each order of the days was written, once per order.
+ * `withTax` (Mahir 8.7, contract 10): `tax` = what each entry holds of the tax inside its order's prices.
  */
-const entriesSql = (withOrder: boolean, withHour: boolean, withParts: boolean) => `WITH ${T_DAYS}, ${O_ORDERS},
+const entriesSql = (withOrder: boolean, withHour: boolean, withParts: boolean, withTax: boolean) => `WITH ${T_DAYS}, ${O_ORDERS},
 ${NET_LINES},${withHour ? `
 w AS MATERIALIZED (
   SELECT po.id, po.order_type, po.waiter_id, ${writtenHourSql('po')} AS hour, ${ownDateSql('po', 'bd')} AS own_date
@@ -47,25 +71,25 @@ x AS MATERIALIZED (
 a AS MATERIALIZED (
   SELECT x.*, la.addon_id, la.unit_price * x.quantity AS addon_amount FROM x JOIN pos_order_line_addon la ON la.line_id = x.id),
 e AS (
-  SELECT x.order_id, x.day_id, x.department, x.item_id, x.size_id, NULL::uuid AS addon_id, x.counted AS quantity, x.amount - COALESCE(own.amount, 0) AS amount${withParts ? ', x.part_size_id, CASE WHEN x.part_size_id IS NOT NULL THEN x.quantity END AS part_quantity' : ''}
+  SELECT ${withTax ? 'x.id AS line_id, ' : ''}x.order_id, x.day_id, x.department, x.item_id, x.size_id, NULL::uuid AS addon_id, x.counted AS quantity, x.amount - COALESCE(own.amount, 0) AS amount${withParts ? ', x.part_size_id, CASE WHEN x.part_size_id IS NOT NULL THEN x.quantity END AS part_quantity' : ''}
   FROM x LEFT JOIN (SELECT id, sum(addon_amount) AS amount FROM a GROUP BY id) own ON own.id = x.id
   UNION ALL
-  SELECT order_id, day_id, department, item_id, size_id, addon_id, quantity, addon_amount${withParts ? ', NULL::uuid, NULL' : ''} FROM a),
+  SELECT ${withTax ? 'id, ' : ''}order_id, day_id, department, item_id, size_id, addon_id, quantity, addon_amount${withParts ? ', NULL::uuid, NULL' : ''} FROM a),${withTax ? TAX_OF_ENTRIES : ''}
 f AS MATERIALIZED (
   SELECT e.*, i.category_id${withOrder ? ', po.order_type' : ''}${withHour ? ', po.hour, po.own_date' : ''}
-  FROM e JOIN menu_item i ON i.id = e.item_id${withOrder ? ` JOIN ${withHour ? 'w' : 'pos_order'} po ON po.id = e.order_id` : ''} LEFT JOIN menu_addon ad ON ad.id = e.addon_id
+  FROM ${withTax ? 'et e' : 'e'} JOIN menu_item i ON i.id = e.item_id${withOrder ? ` JOIN ${withHour ? 'w' : 'pos_order'} po ON po.id = e.order_id` : ''} LEFT JOIN menu_addon ad ON ad.id = e.addon_id
   WHERE ($4::text IS NULL${withOrder ? ' OR po.order_type = $4' : ''}) AND ($5::text IS NULL OR e.department = $5) AND ($6::uuid IS NULL OR i.category_id = $6)
     AND ($7::text IS NULL OR COALESCE(ad.name, i.name) ILIKE $7)
     AND ($8::text IS NULL${withOrder ? ` OR (po.order_type = 'DINE_IN' AND COALESCE(po.waiter_id::text, '${NO_WAITER}') = $8)` : ''}))`;
 
-/** `name` = one per `by` and `orders` (a prepared statement). The entries summed by `by`; and, per each of `orders` and over everything, the different orders with a quantity above 0 (I-5); null = no orders counted. */
-export async function readEntries(db: Db, name: string, auth: AuthContext, days: readonly ReportDay[], query: ItemFilters, by: readonly Dimension[], orders: readonly Dimension[] | null) {
+/** `name` = one per `by` and `orders` (a prepared statement). The entries summed by `by`; and, per each of `orders` and over everything, the different orders with a quantity above 0 (I-5); null = no orders counted. `withTax`: also `tax`, the part of `amount` that is the bill's or slip's tax. */
+export async function readEntries(db: Db, name: string, auth: AuthContext, days: readonly ReportDay[], query: ItemFilters, by: readonly Dimension[], orders: readonly Dimension[] | null, withTax = false) {
   const columns = by.join(', ');
   const withHour = by.includes('hour');
   const withParts = by.includes('part_size_id');
   const withOrder = withHour || query.order_type !== undefined || query.waiter_id !== undefined || by.includes('order_type');
-  const rows = await many(db, withOrder ? `${name}-typed` : name, `${entriesSql(withOrder, withHour, withParts)}
-SELECT 'ROW' AS level, ${by.map(x => `${x}::text AS ${x}`).join(', ')}, sum(quantity) AS quantity, sum(amount) AS amount${withParts ? ', sum(part_quantity) AS part_quantity' : ''} FROM f GROUP BY ${columns}
+  const rows = await many(db, withOrder ? `${name}-typed` : name, `${entriesSql(withOrder, withHour, withParts, withTax)}
+SELECT 'ROW' AS level, ${by.map(x => `${x}::text AS ${x}`).join(', ')}, sum(quantity) AS quantity, sum(amount) AS amount${withParts ? ', sum(part_quantity) AS part_quantity' : ''}${withTax ? ', sum(tax) AS tax' : ''} FROM f GROUP BY ${columns}
 ${(orders === null ? [] : [null, ...orders]).map(one => `UNION ALL
 SELECT '${one ?? 'ALL'}', ${by.map(x => (x === one ? `${x}::text` : 'NULL')).join(', ')}, count(DISTINCT order_id), NULL FROM f WHERE quantity > 0${one ? ` GROUP BY ${one}` : ''}`).join('\n')}`,
   [auth.branchId, days.map(x => x.id), null, query.order_type ?? null, query.department_id ?? null, query.category_id ?? null,
