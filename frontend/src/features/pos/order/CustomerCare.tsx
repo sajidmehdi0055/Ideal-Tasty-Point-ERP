@@ -111,8 +111,8 @@ export function CustomerCareStrip({
   /** "Badlein" (null: not offered). */
   onEdit: (() => void) | null;
   kitchenRemark: string;
-  /** "Lagayein" writes the order's kitchen remark (null: the remarks cannot be changed here). */
-  onKitchenRemark: ((text: string) => void) | null;
+  /** "Lagayein" writes the order's kitchen remark, with the text it added (null: the remarks cannot be changed here). */
+  onKitchenRemark: ((remark: string, applied: string) => void) | null;
 }) {
   const { state, retry } = useCustomerHistory(canRead ? customer.id : null);
   const [refused, setRefused] = useState<{ customerId: string; which: 'last' | 'preference' } | null>(null);
@@ -130,7 +130,7 @@ export function CustomerCareStrip({
   function apply(which: 'last' | 'preference', text: string) {
     const next = appendRemark(kitchenRemark, text);
     setRefused(next === null ? { customerId: customer.id, which } : null);
-    if (next !== null) onKitchenRemark?.(next);
+    if (next !== null) onKitchenRemark?.(next, text.trim());
   }
   const refusedNow = refused?.customerId === customer.id ? refused.which : null;
   const nothingApplied = !(last && kitchenRemark.includes(last.text)) && !(preference && kitchenRemark.includes(preference));

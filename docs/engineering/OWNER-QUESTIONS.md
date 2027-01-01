@@ -391,6 +391,7 @@ The design is approved for building; the owner wants to improve the look further
 | PKQ-370 | CRM-6: PKQ-369 (5) said a dine-in bill shows the customer's "name and number as a takeaway bill does", but a takeaway bill prints the name only (the number is on delivery bills). (a) dine-in like takeaway: name only (built now); (b) name and number on dine-in bills only; (c) name and number on dine-in and takeaway bills | 2026-12-31 | CONFIRMED 2027-01-01 17:13 PKT: (a), the name only, no number. Built so |
 | PKQ-371 | CRM-6: on a small screen (1366x768) a dine-in cart with allergy, last time and preference leaves room for one cart line. Fold the preference part into one line that opens when pressed? | 2027-01-01 | CONFIRMED 17:13 PKT: yes. DEFAULT: "small" = a window lower than 900 px (also phones), on every order type; the allergy never folds |
 | PKQ-372 | CRM-6: a held dine-in order with a customer was titled by the customer's name only. Show the table? | 2027-01-01 | CONFIRMED 17:13 PKT: the table's name too, together with the customer's |
+| PKQ-373 | CRM-6: a text added to the kitchen remark with "Lagayein" stayed in the cart when another customer was picked. Take it out? | 2027-01-01 | CONFIRMED 23:56 PKT: yes, only the text that came from "Lagayein"; what the cashier wrote himself stays. DEFAULT: also when the customer is removed; a text the cashier has written on to ("Extra chutney zyada") counts as his own |
 
 
 ## Answered

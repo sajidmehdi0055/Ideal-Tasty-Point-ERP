@@ -79,6 +79,7 @@ import {
 } from './cart';
 import { addressCartFields } from './AddressPopup';
 import { CartPanel, creditUsable, dineInCartLabel, type CartMode, type MarketCredit } from './CartPanel';
+import { keepDraftApplied, takeDraftApplied, withoutApplied, type AppliedRemarks } from './applied-remarks';
 import type { OrderCustomer } from './CustomerCare';
 import { repeatNotice as repeatNoticeText, repeatOrder, type RepeatResult } from './repeat-order';
 import { draftCartFields, draftLines, toHoldBody } from './drafts';
@@ -342,6 +343,8 @@ function PosScreen() {
   const [addCustomer, setAddCustomer] = useState<{ picked: CounterCustomer | null; text: string; asked: boolean } | null>(null);
   /** Mahir 1.5 (F-7): the new order's kitchen and bill remarks (sent with it, never changed after); the Remarks window. */
   const [remarks, setRemarks] = useState<CartRemarks>(NO_REMARKS);
+  /** CRM-6 (R-12): the texts "Lagayein" put into the kitchen remark, and whose they are. */
+  const [applied, setApplied] = useState<AppliedRemarks | null>(null);
   const [remarksOpen, setRemarksOpen] = useState(false);
   /** The key of the current cart (11.7): made at the first Send, kept while the cart and its body are unchanged. */
   const keyRef = useRef<{ key: string; body: string } | null>(null);
@@ -469,6 +472,11 @@ function PosScreen() {
   /** Mahir 1.2 (contract 6.1): picking fills name, phone, the first address (+ landmark) and its area; × removes the customer. */
   function pickCustomer(picked: CounterCustomer | null) {
     setCounterCustomer(picked);
+    // CRM-6 (R-12): another (or no) customer: the earlier one's "Lagayein" texts leave the kitchen remark.
+    if (applied && applied.customerId !== picked?.id) {
+      setRemarks(current => ({ ...current, kitchen: withoutApplied(current.kitchen, applied.texts) }));
+      setApplied(null);
+    }
     if (!picked) {
       changeCustomer({ customerId: '', name: '', phone: '', addressId: '', address: '', areaId: '' });
       return;
@@ -506,7 +514,8 @@ function PosScreen() {
     if (!holdKeyRef.current || holdKeyRef.current.body !== bodyText) holdKeyRef.current = { key: newIdempotencyKey(), body: bodyText };
     setHolding(true);
     try {
-      await holdDraft(body, holdKeyRef.current.key);
+      const held = await holdDraft(body, holdKeyRef.current.key);
+      keepDraftApplied(held.id, applied);
       holdKeyRef.current = null;
       resetCart();
       touched();
@@ -535,6 +544,7 @@ function PosScreen() {
     setOrderType(fields.orderType);
     setCustomer(fields.customer);
     setRemarks(fields.remarks);
+    setApplied(takeDraftApplied(draft.id));
     waiterByCashier.current = true;
     const notice = repeatNoticeText(result, 'hold');
     setRepeatNotice(notice);
@@ -596,6 +606,7 @@ function PosScreen() {
     setDraftBusy(draft.id);
     try {
       await discardDraft(draft.id, counter.id);
+      takeDraftApplied(draft.id);
       drafts.drop(draft.id);
       drafts.reload();
       toast.success({ title: HOLD_TEXT.discarded });
@@ -666,6 +677,7 @@ function PosScreen() {
     setHandoffNotice(null);
     waiterByCashier.current = false;
     setRemarks(NO_REMARKS);
+    setApplied(null);
     keyRef.current = null;
     restoreSeq.current += 1;
   }
@@ -1271,8 +1283,12 @@ function PosScreen() {
                   ...remarks,
                   onOpen: () => setRemarksOpen(true),
                   // CRM-6 (R-5): "Lagayein" adds the customer's text to the kitchen remark (the same state as the Remarks window).
-                  onKitchen: kitchen => {
+                  onKitchen: (kitchen, text) => {
                     setRemarks(current => ({ ...current, kitchen }));
+                    if (counterCustomer) {
+                      const { id } = counterCustomer;
+                      setApplied(current => ({ customerId: id, texts: [...(current?.customerId === id ? current.texts : []), text] }));
+                    }
                     touched();
                   },
                 }
@@ -1722,6 +1738,8 @@ function PosScreen() {
           onClose={() => setRemarksOpen(false)}
           onSave={saved => {
             setRemarks(saved);
+            // A text the cashier took out is no longer the customer's: written again, it is his own.
+            setApplied(current => current && { ...current, texts: current.texts.filter(text => saved.kitchen.includes(text)) });
             setRemarksOpen(false);
             touched();
           }}

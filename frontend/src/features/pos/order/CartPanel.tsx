@@ -214,7 +214,7 @@ export function CartPanel({
   /** Mahir 1.3 (7.2): the Market Delivery customer's credit (null: no customer picked or another type). */
   marketCredit?: MarketCredit | null;
   /** Mahir 1.5 (F-5, F-7): the order remarks — the cart's, or the sent order's while adding (read-only) — and the Remarks button. */
-  remarks?: { kitchen: string; bill: string; onOpen: () => void; /** CRM-6 (R-5): "Lagayein" writes the new order's kitchen remark (absent while adding). */ onKitchen?: (kitchen: string) => void } | null;
+  remarks?: { kitchen: string; bill: string; onOpen: () => void; /** CRM-6 (R-5): "Lagayein" writes the new order's kitchen remark (absent while adding). */ onKitchen?: (kitchen: string, applied: string) => void } | null;
   /** Mahir 1.6 (F-7, D-6): "Hold order" — puts the new order's cart on hold (absent without `pos.order.create`; hidden while adding). */
   hold?: { onClick: () => void; busy: boolean } | null;
   /** Mahir 1.7 (F-5, D-2, D-5, D-6): "Send & Print" — the same send, then the unpaid bill prints (absent while adding and on Market Delivery). */
@@ -681,7 +681,7 @@ function OrderTypeFields({
   blacklist: BlacklistRule;
   /** CRM-6 (R-5): the new order's kitchen remark, and "Lagayein" writing it (null: not offered). */
   kitchenRemark: string;
-  onKitchenRemark: ((kitchen: string) => void) | null;
+  onKitchenRemark: ((kitchen: string, applied: string) => void) | null;
   orderType: OrderType;
   onOrderType: (type: OrderType) => void;
   carServiceEnabled: boolean;

@@ -5,6 +5,7 @@ import { ToastProvider } from '../../../design-system/components';
 import { renderWithAuth } from '../../../test/auth';
 import { stubMatchMedia } from '../../../test/media';
 import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
+import { withoutApplied } from '../order/applied-remarks';
 import { CUSTOMER_NOT_PICKED, validateCustomer } from '../order/cart';
 import { appendRemark, CARE_TEXT, CustomerCareStrip } from '../order/CustomerCare';
 import { lastSaid } from '../order/CustomerHistory';
@@ -332,6 +333,99 @@ describe('CRM-6 R-5: allergy, "Pichli dafa kaha tha" and "Hamesha ki pasand" in 
     expect(screen.getByTestId('care-toggle')).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('care-preference')).not.toBeInTheDocument();
     await waitFor(() => expect(screen.queryByTestId('care-last-error')).not.toBeInTheDocument());
+  });
+
+  describe('R-12 (PKQ-373): another customer takes the "Lagayein" texts out of the kitchen remark', () => {
+    const SARA = counterCustomer({ id: 'cu2', name: 'Sara Ahmed', phone: '0301 7654321', allergy: null, preference: 'Kam namak' });
+    const twoCustomers = (routes: Record<string, RouteHandler> = {}) =>
+      stub(ALI_CARE, {
+        'GET /api/pos/customers/lookup': () => json({ items: [ALI_CARE, SARA] }),
+        'GET /api/pos/customers/cu2/history': () => json(history([], SARA)),
+        ...routes,
+      });
+    async function pick(user: User, name: RegExp) {
+      await user.type(search(), '0300');
+      await user.click(await screen.findByRole('button', { name }));
+    }
+    async function writeRemark(user: User, text: string) {
+      await user.click(within(cart()).getByRole('button', { name: /^Remarks/ }));
+      const remarks = await screen.findByRole('dialog', { name: 'Remarks' });
+      const field = within(remarks).getByLabelText(/^Kitchen remarks/);
+      await user.clear(field);
+      await user.type(field, text);
+      await user.click(within(remarks).getByRole('button', { name: 'Remarks save karein' }));
+    }
+    const removeCustomer = (user: User) => user.click(within(cart()).getByRole('button', { name: 'Customer hatayen' }));
+
+    it("the earlier customer's texts go, the cashier's own words stay; the order carries only these and the new customer's", async () => {
+      const api = twoCustomers({ 'POST /api/pos/orders': () => json(createdOrder(), 201) });
+      const user = await openCounter();
+      await addPepsi(user);
+      await writeRemark(user, 'Jaldi chahiye');
+      await pick(user, /Ali Khan/);
+      await user.click(await within(cart()).findByRole('button', { name: /^Lagayein: Pichli dafa/ }));
+      await user.click(within(cart()).getByRole('button', { name: 'Lagayein: Hamesha ki pasand' }));
+      expect(screen.getByTestId('cart-remark-kitchen')).toHaveTextContent('Kitchen: Jaldi chahiye, Chicken Karahi: kam mirch, Extra chutney');
+      await removeCustomer(user);
+      expect(screen.getByTestId('cart-remark-kitchen').textContent).toBe('Kitchen: Jaldi chahiye');
+      await pick(user, /Sara Ahmed/);
+      await user.click(await within(cart()).findByRole('button', { name: 'Lagayein: Hamesha ki pasand' }));
+      await user.click(sendButton());
+      await screen.findByText(/sent$/);
+      expect(api.calls('POST', '/api/pos/orders')[0]!.body).toMatchObject({ customer_id: 'cu2', kitchen_remark: 'Jaldi chahiye, Kam namak' });
+    });
+
+    it('a text the cashier wrote himself stays, also when it is the same as the preference', async () => {
+      twoCustomers();
+      const user = await openCounter();
+      await addPepsi(user);
+      await writeRemark(user, 'Extra chutney');
+      await pick(user, /Ali Khan/);
+      await within(cart()).findByTestId('care-last');
+      await removeCustomer(user);
+      expect(screen.getByTestId('cart-remark-kitchen').textContent).toBe('Kitchen: Extra chutney');
+    });
+
+    it('a held order that comes back still knows which text was added', async () => {
+      const T = '2026-12-13T11:30:00.000Z';
+      const list: PosDraft[] = [];
+      let held: PosDraft | null = null;
+      twoCustomers({
+        'GET /api/pos/drafts': () => json({ items: list }),
+        'POST /api/pos/drafts': ({ body }: { body?: unknown }) => {
+          const { lines, ...fields } = body as Record<string, unknown> & { lines: Record<string, unknown>[] };
+          held = {
+            id: 'dr1', pos_counter_id: 'k1', counter_name: 'POS 1', status: 'OPEN', created_by_name: 'Sana Riaz', created_at: T, ended_by_name: null, ended_at: null,
+            snapshot: { v: 1, ...fields, lines: lines.map(line => ({ ...line, item_name: 'Pepsi', size_name: 'Regular', unit_price: '120.00', addons: [] })) } as unknown as DraftSnapshot,
+          };
+          list.push(held);
+          return json(held, 201);
+        },
+        'POST /api/pos/drafts/dr1/resume': () => json({ ...held, status: 'RESUMED', ended_by_name: 'Sana Riaz', ended_at: T }),
+      });
+      const user = await openCounter();
+      await addPepsi(user);
+      await writeRemark(user, 'Jaldi chahiye');
+      await pick(user, /Ali Khan/);
+      await user.click(await within(cart()).findByRole('button', { name: 'Lagayein: Hamesha ki pasand' }));
+      await user.click(within(cart()).getByRole('button', { name: 'Hold order' }));
+      await waitFor(() => expect(search()).toHaveValue(''));
+      await user.click(await screen.findByTestId('hold-orders-button'));
+      await user.click(await within(await screen.findByRole('dialog', { name: 'Hold orders' })).findByRole('button', { name: 'Wapas laayen' }));
+      await waitFor(() => expect(search()).toHaveValue('Ali Khan · 0300 1234567'));
+      expect(screen.getByTestId('cart-remark-kitchen').textContent).toBe('Kitchen: Jaldi chahiye, Extra chutney');
+      await removeCustomer(user);
+      expect(screen.getByTestId('cart-remark-kitchen').textContent).toBe('Kitchen: Jaldi chahiye');
+    });
+
+    it('withoutApplied: only a text standing on its own goes; longest first; words written on to it are the cashier\'s', () => {
+      expect(withoutApplied('Extra chutney', ['Extra chutney'])).toBe('');
+      expect(withoutApplied('Jaldi, Extra chutney, no onion', ['Extra chutney'])).toBe('Jaldi, no onion');
+      expect(withoutApplied('Extra chutney. Jaldi', ['Extra chutney'])).toBe('Jaldi');
+      expect(withoutApplied('Jaldi\nExtra chutney\nno onion', ['Extra chutney'])).toBe('Jaldi, no onion');
+      expect(withoutApplied('Extra chutney zyada', ['Extra chutney'])).toBe('Extra chutney zyada');
+      expect(withoutApplied('Extra chutney, Karahi: kam mirch, Extra chutney', ['Extra chutney', 'Karahi: kam mirch, Extra chutney'])).toBe('');
+    });
   });
 
   it('C: a customer with no allergy, preference or last-time text gets no box, only "+ Allergy ya pasand likhein"', async () => {

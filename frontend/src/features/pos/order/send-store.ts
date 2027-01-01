@@ -32,7 +32,7 @@ export type PendingSend = PendingOwner &
 export type PendingPay = Extract<PendingSend, { kind: 'PAY_AND_SEND' | 'PAY' }>;
 const KINDS = new Set(['CREATE', 'ADD_LINES', 'PAY_AND_SEND', 'PAY']);
 
-function storage(): Storage | null {
+export function storage(): Storage | null {
   try {
     return window.sessionStorage;
   } catch {
