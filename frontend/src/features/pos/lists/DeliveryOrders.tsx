@@ -318,7 +318,7 @@ export function DeliveryOrders({
     if (!canPlanRider || !riders) return <span className="text-ink-secondary">{row.planned_rider_name ?? '—'}</span>;
     const ready = riderAssignable(row) && Boolean(row.planned_rider_id);
     return (
-      <span className="flex w-[160px] flex-col gap-1">
+      <span className="flex w-[136px] flex-col gap-1">
         <select
           aria-label={`Rider: ${orderHandle(row)}`}
           value={row.planned_rider_id ?? ''}
@@ -360,6 +360,8 @@ export function DeliveryOrders({
             <span className="text-[11px] text-ink-secondary">#{row.order_number}</span>
           </span>
         );
+      case 'user':
+        return <span className="block max-w-[96px] whitespace-normal">{printText(row, id)}</span>;
       case 'customer':
         return (
           <span className="flex max-w-[220px] flex-col whitespace-normal">
@@ -537,7 +539,7 @@ export function DeliveryOrders({
                 Token
               </th>
               {visible.map(column => (
-                <th key={column.id} scope="col" className={`whitespace-nowrap px-2 py-1.5 font-extrabold ${ALIGN[column.align ?? 'left']}`}>
+                <th key={column.id} scope="col" className={`whitespace-nowrap px-1.5 py-1.5 font-extrabold ${ALIGN[column.align ?? 'left']}`}>
                   {column.label}
                   {column.note ? <span className="block text-[10px] font-medium text-ink-secondary">{column.note}</span> : null}
                 </th>
@@ -569,7 +571,7 @@ export function DeliveryOrders({
                   </td>
                   <td className="px-2 py-1.5 text-center text-[15px] font-extrabold">{row.token_no ?? '—'}</td>
                   {visible.map(column => (
-                    <td key={column.id} data-column={column.id} className={`whitespace-nowrap px-2 py-1.5 align-middle ${ALIGN[column.align ?? 'left']}`}>
+                    <td key={column.id} data-column={column.id} className={`whitespace-nowrap px-1.5 py-1.5 align-middle ${ALIGN[column.align ?? 'left']}`}>
                       {cell(row, column.id)}
                     </td>
                   ))}

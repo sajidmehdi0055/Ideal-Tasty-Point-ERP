@@ -536,7 +536,7 @@ function BlockList({
             <span className="min-w-0 flex-1">
               <span className="block font-semibold text-ink">{orderLabel(row)}</span>
               <span className="block text-[12px]">
-                {ORDER_TYPE_LABELS[row.order_type]} · {row.tickets_ready} of {row.tickets_total} ready · {formatMoney(row.items_total)}
+                {ORDER_TYPE_LABELS[row.order_type]} · {row.tickets_ready} of {row.tickets_total} ready · {formatMoney(row.grand_total)}
               </span>
             </span>
             {action(row)}

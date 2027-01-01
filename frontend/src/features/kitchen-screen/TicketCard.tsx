@@ -109,8 +109,10 @@ function LineBody({ line, onRed = false }: { line: CardLine; onRed?: boolean }) 
 /**
  * K-3: the item table's columns — Sr# · Food · Qty. The Status mark stands on the line's second row, beside its time
  * (owner 2027-01-01, PKQ-302), so Food keeps the width of a 260 px card (three cards in a row at 1280 px).
+ * Food keeps 140 px ("Manchurian" whole) also beside a wide "12 → 10 ×", which then takes two rows; only a longer single
+ * word breaks.
  */
-const LINE_GRID = 'grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-1.5';
+const LINE_GRID = 'grid grid-cols-[1.5rem_minmax(8.75rem,1fr)_auto] items-start gap-1.5';
 
 function TicketLine({
   line,
@@ -147,10 +149,13 @@ function TicketLine({
   const quantity =
     !cancelled && line.cancelled_quantity > 0 ? (
       <span className="text-[24px] font-extrabold tabular-nums leading-tight" data-testid="line-quantity">
-        <span className={`${late ? '' : 'text-danger-700'} line-through`}>{line.quantity}</span> → {left} ×
+        <span className="whitespace-nowrap">
+          <span className={`${late ? '' : 'text-danger-700'} line-through`}>{line.quantity}</span> →
+        </span>{' '}
+        <span className="whitespace-nowrap">{left} ×</span>
       </span>
     ) : (
-      <span className="text-[24px] font-extrabold tabular-nums leading-tight" data-testid="line-quantity">
+      <span className="whitespace-nowrap text-[24px] font-extrabold tabular-nums leading-tight" data-testid="line-quantity">
         {line.quantity} ×
       </span>
     );

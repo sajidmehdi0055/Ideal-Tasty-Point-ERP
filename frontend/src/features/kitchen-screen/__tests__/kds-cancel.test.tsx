@@ -91,6 +91,10 @@ describe('cancellations on the department screen (14.5)', () => {
     expect(ticket).toHaveAttribute('data-cancel-alert', 'true');
     expect(within(ticket).getByTestId('cancel-band')).toHaveTextContent('Cancelled: 1 × Chicken Tikka Pizza Medium');
     expect(within(ticket.querySelector('[data-line-id="p1"]') as HTMLElement).getByTestId('line-quantity')).toHaveTextContent('2 → 1 ×');
+    // The name column keeps the longest usual word whole; the two parts of the quantity go under each other instead.
+    const quantity = within(ticket.querySelector('[data-line-id="p1"]') as HTMLElement).getByTestId('line-quantity');
+    expect(quantity.parentElement).toHaveClass('grid-cols-[1.5rem_minmax(8.75rem,1fr)_auto]');
+    expect([...quantity.children].map(part => part.textContent)).toEqual(['2 →', '1 ×']);
     expect(cancelSound).toHaveBeenCalledTimes(1);
     expect(newSound).not.toHaveBeenCalled();
     const seen = within(ticket).getByRole('button', { name: 'SEEN: Token 23' });

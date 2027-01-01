@@ -700,14 +700,14 @@ function OrderTypeFields({
   return (
     <>
       {/* UI Counter 1: one top row — the customer ("+" inside the field; History only with a picked customer), the Reference and the order type. */}
-      <div className="flex shrink-0 items-start gap-2">
+      <div className="flex shrink-0 items-start gap-2 max-sm:flex-wrap">
         {orderType === 'DINE_IN' ? (
           // Mahir 1.4 (D-1, D-2): the handle the order will get — the table, or the day's token without one.
-          <p className={`${TOP_ROW_PAD} min-w-0 flex-1 truncate text-[17px] font-extrabold leading-10 text-ink`} data-testid="dine-in-handle">
+          <p className={`${TOP_ROW_PAD} min-w-0 flex-1 truncate max-sm:basis-full max-sm:pt-0 text-[17px] font-extrabold leading-10 text-ink`} data-testid="dine-in-handle">
             {dineInCartLabel(tables.find(table => table.id === customer.tableId)?.name)}
           </p>
         ) : (
-          <div className={`${TOP_ROW_PAD} relative flex min-w-0 flex-1 items-start gap-2`}>
+          <div className={`${TOP_ROW_PAD} relative flex min-w-0 flex-1 items-start gap-2 max-sm:basis-full ${picked ? '' : 'max-sm:pt-0'}`}>
             {picked ? (
               // The whole name above the field (it has the room of History too); the phone stands in the field.
               <p className="absolute inset-x-0 top-0 truncate text-[13.5px] font-bold leading-5 text-ink" title={picked.name} data-testid="picked-customer-name">
@@ -740,7 +740,7 @@ function OrderTypeFields({
             ) : null}
           </div>
         )}
-        <div className="w-[104px] shrink-0">
+        <div className="w-[104px] shrink-0 max-sm:flex-1">
           <Input
             label={isCar ? 'Car no.' : 'Reference'}
             placeholder={isCar ? 'LEA-1234 (zaroori)' : 'Token / Car no.'}
@@ -1023,7 +1023,7 @@ function OrderTypeSelect({
   // A cart already on Car Service keeps its option while the switch is turned off (the next send is refused, 8.4).
   const types = offeredOrderTypes(COUNTER_ORDER_TYPES, carServiceEnabled, [value]);
   return (
-    <div className="w-[136px] shrink-0">
+    <div className="w-[136px] shrink-0 max-sm:flex-1">
       <FormField label="Order type">
         {({ id }) => (
           <select

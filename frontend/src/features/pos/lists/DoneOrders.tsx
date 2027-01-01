@@ -13,8 +13,9 @@ import { billNumberText, formatMoney, formatRs, isBillNumber, paisaOf } from '..
 import { offeredOrderTypes, ORDER_TYPES } from '../order-types';
 import { ResizableHeader } from '../order/OrderBoard';
 import { ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge, ReferenceNote } from '../order/shared';
-import type { OrderListSummary, OrderType, PaymentState, PosOrder, PosOrderListRow, PosOrderRow, PosStart, ShiftSummary } from '../types';
+import type { BusinessDay, OrderListSummary, OrderType, PaymentState, PosOrder, PosOrderListRow, PosOrderRow, PosStart, ShiftSummary } from '../types';
 import { ColumnChooser, usePersistedColumns, type ChoosableColumn } from './ColumnChooser';
+import { openingRange } from './DeliveryOrders';
 import { ItemHistoryDialog } from './ItemHistory';
 import { OrderListPrint } from './OrderListPrint';
 import { useOrderList } from './use-order-list';
@@ -23,7 +24,7 @@ import { billPrintAllowed, editable, receivable, refundOffered, riderAssignable,
 /**
  * Mahir parity 2.3 — Done orders (docs/requirements/mahir-parity/2.2-2.8-order-lists.md; contract
  * docs/engineering/mahir-2-order-lists-contract.md). Replaces the Counter's Order history: any time range (default
- * today, Asia/Karachi), server-side filters, `view=full` rows paged with Load more, a column chooser kept on this
+ * today, Asia/Karachi, from the open business day's first date as the Delivery tab), server-side filters, `view=full` rows paged with Load more, a column chooser kept on this
  * computer, totals of every matching order (`/summary`), the CSV file (`/export.csv`, pos.report.view) and a
  * browser print (Save as PDF). Each row's Action menu holds the existing actions; Part B (2.4) adds Item history,
  * Refund (the existing refund dialog and rules, paid orders only) and Edit order (owner answer 2: only before
@@ -185,6 +186,7 @@ export interface DoneOrdersOptions {
 }
 
 export function DoneOrders({
+  day = null,
   options,
   carServiceEnabled = false,
   myShift,
@@ -200,6 +202,8 @@ export function DoneOrders({
   canCancel = false,
   refund,
 }: {
+  /** The business day: after midnight the list still opens on the open day's orders. */
+  day?: Pick<BusinessDay, 'status' | 'opened_at'> | null;
   options: DoneOrdersOptions;
   carServiceEnabled?: boolean;
   myShift: ShiftSummary | null;
@@ -226,7 +230,8 @@ export function DoneOrders({
   const [historyOf, setHistoryOf] = useState<PosOrderListRow | null>(null);
   const [refundOf, setRefundOf] = useState<PosOrder | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
-  const [draft, setDraft] = useState<DoneFilterDraft>(() => todayDraft());
+  const openingDraft = (): DoneFilterDraft => ({ ...todayDraft(), ...openingRange(day) });
+  const [draft, setDraft] = useState<DoneFilterDraft>(openingDraft);
   const [applied, setApplied] = useState<DoneFilterDraft>(draft);
   const [showErrors, setShowErrors] = useState(false);
   // Closed at first: the filters filled the screen and no order was in view (bug 33).
@@ -270,7 +275,7 @@ export function DoneOrders({
     setApplied(draft);
   }
   function clear() {
-    const fresh = todayDraft();
+    const fresh = openingDraft();
     setDraft(fresh);
     setApplied(fresh);
     setShowErrors(false);

@@ -295,9 +295,9 @@ export function Dispatcher({
     waitingBody = (
       <ul className="flex flex-col divide-y divide-line" aria-label="Waiting for a rider">
         {waiting.rows.map(row => (
-          <li key={row.id} className="flex items-center gap-2 py-1.5 text-[13px]" data-testid={`dispatch-waiting-${row.id}`}>
+          <li key={row.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[13px]" data-testid={`dispatch-waiting-${row.id}`}>
             <span className="font-bold text-ink">{orderHandle(row)}</span>
-            <span className="min-w-0 flex-1 truncate text-ink-secondary">{[`#${row.order_number}`, row.customer_name].filter(Boolean).join(' · ')}</span>
+            <span className="flex-1 text-ink-secondary">#{row.order_number}</span>
             {row.planned_rider_id ? (
               <span className="shrink-0 font-semibold text-info-700" data-testid="dispatch-plan">
                 {CUSTOMER_DELIVERY_TEXT.planLabel(riders.find(rider => rider.id === row.planned_rider_id)?.name ?? '—')}
@@ -309,6 +309,8 @@ export function Dispatcher({
                 Rider out
               </Button>
             ) : null}
+            {/* A line of its own: beside the button the name was cut after a few letters. */}
+            {row.customer_name ? <span className="basis-full break-words text-ink-secondary">{row.customer_name}</span> : null}
           </li>
         ))}
       </ul>

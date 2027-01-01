@@ -58,7 +58,11 @@ describe('Recipe editor (12.2)', () => {
     expect(screen.getByText(/choose the prepared item \(WIP\)/)).toBeInTheDocument();
 
     const input = screen.getByRole('combobox', { name: 'Stock item, line 1' });
+    // The list hangs on the window under the box: inside the table that scrolls sideways it was cut with one line.
+    input.getBoundingClientRect = () => ({ left: 40, top: 100, right: 340, bottom: 136, width: 300, height: 36, x: 40, y: 100, toJSON: () => ({}) });
     await user.type(input, 'd');
+    expect(screen.getByTestId('item-list')).toHaveClass('fixed');
+    expect(screen.getByTestId('item-list')).toHaveStyle({ left: '40px', width: '300px', top: '140px' });
     const options = await within(await screen.findByRole('listbox', { name: 'Stock items' })).findAllByRole('option');
     expect(within(options[0]!).getByTestId('type-WIP_SEMI_FINISHED')).toHaveClass('bg-primary-600');
     await user.click(screen.getByRole('option', { name: /Pizza box/ }));

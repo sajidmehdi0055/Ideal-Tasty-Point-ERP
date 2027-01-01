@@ -72,20 +72,20 @@ const PHOTO_OPTIONS: { value: PhotoFilter; label: string }[] = [
   { value: 'no', label: 'Photo: Nahi' },
 ];
 
-/** Columns of the Purchase bills table (screenId `purchase-bills`). GR no + View can never be hidden. */
+/** Columns of the Purchase bills table (screenId `purchase-bills`). GR no + View can never be hidden. The amounts' minimums hold "112,500.50" (items and total "2,681,250.50"): never cut, the table scrolls instead. */
 export const PURCHASE_BILL_COLUMNS: readonly ColumnDef[] = [
   { id: 'gr', label: 'GR no.', required: true, minWidth: 120, defaultWidth: 110 },
   { id: 'date', label: 'Date', minWidth: 94, defaultWidth: 110 },
   { id: 'supplier', label: 'Supplier', required: true, minWidth: 130 },
   { id: 'bill', label: 'Bill no.', minWidth: 80, defaultWidth: 100 },
-  { id: 'items', label: 'Items', minWidth: 80, defaultWidth: 110, align: 'right' },
-  { id: 'discount', label: 'Discount', minWidth: 84, defaultWidth: 96, align: 'right' },
-  { id: 'tax', label: 'Tax', minWidth: 66, defaultWidth: 88, align: 'right' },
-  { id: 'charges', label: 'Kiraya', minWidth: 66, defaultWidth: 88, align: 'right' },
-  { id: 'total', label: 'Total', minWidth: 96, defaultWidth: 112, align: 'right' },
-  { id: 'paid', label: 'Maal lete waqt diya', minWidth: 100, defaultWidth: 170, align: 'right' },
+  { id: 'items', label: 'Items', minWidth: 116, defaultWidth: 116, align: 'right' },
+  { id: 'discount', label: 'Discount', minWidth: 96, defaultWidth: 96, align: 'right' },
+  { id: 'tax', label: 'Tax', minWidth: 104, defaultWidth: 104, align: 'right' },
+  { id: 'charges', label: 'Kiraya', minWidth: 96, defaultWidth: 96, align: 'right' },
+  { id: 'total', label: 'Total', minWidth: 124, defaultWidth: 124, align: 'right' },
+  { id: 'paid', label: 'Maal lete waqt diya', minWidth: 104, defaultWidth: 170, align: 'right' },
   // Mahir 4.3 (contract 5.4): returns of the bill. Mahir 4.4: no balance per bill any more (PKQ-157).
-  { id: 'returned', label: 'Returned', minWidth: 84, defaultWidth: 100, align: 'right' },
+  { id: 'returned', label: 'Returned', minWidth: 104, defaultWidth: 104, align: 'right' },
   { id: 'status', label: 'Status', minWidth: 178, defaultWidth: 200 },
   { id: 'photo', label: 'Photo', minWidth: 60, defaultWidth: 76 },
   { id: 'actions', label: 'Actions', required: true, minWidth: 80, defaultWidth: 88, align: 'right', resizable: false, hideLabel: true },
