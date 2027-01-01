@@ -16,13 +16,17 @@ const connectionString = process.env.TEST_DATABASE_URL!;
 const k = purchaseBooks('mahir104bu');
 const { h, w, on, rows } = k;
 
-/** Every row of every table as one hash per table, without what this migration adds, and without the Due account of 202612310850 (see downLater). */
+/**
+ * Every row of every table as one hash per table, without what this migration adds, and without what later ones add: the Due account of
+ * 202612310850 (see downLater), the staff tables and the Manager's two staff codes of 202612310900.
+ */
 async function state(): Promise<Json> {
   const result: Json = {};
   for (const { t } of await rows(`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = $1 AND table_type = 'BASE TABLE' ORDER BY 1`, [h.schema])) {
-    if (['pgmigrations', 'acc_purchase_tax_setting', 'acc_month_close', 'pos_order_due'].includes(t)) continue;
+    if (['pgmigrations', 'acc_purchase_tax_setting', 'acc_month_close', 'pos_order_due'].includes(t) || t.startsWith('staff_')) continue;
     const without = t === 'acc_account' ? `WHERE system_key IS NULL OR system_key NOT IN ('PURCHASE_TAX_CLAIM', 'DUE_ORDERS')`
-      : t === 'acc_audit' ? `WHERE after_data->>'system_key' IS NULL OR after_data->>'system_key' NOT IN ('PURCHASE_TAX_CLAIM', 'DUE_ORDERS')` : '';
+      : t === 'acc_audit' ? `WHERE after_data->>'system_key' IS NULL OR after_data->>'system_key' NOT IN ('PURCHASE_TAX_CLAIM', 'DUE_ORDERS')`
+      : t === 'role_permission' ? `WHERE permission_code NOT LIKE 'staff.%'` : '';
     const row = t === 'acc_month' ? `(to_jsonb(x) - 'close_id')::text` : 'x::text';
     result[t] = (await rows(`SELECT count(*)::int || ':' || md5(COALESCE(string_agg(${row}, '|' ORDER BY ${row}), '')) AS m FROM ${t} x ${without}`))[0]!.m;
   }
