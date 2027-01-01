@@ -12,8 +12,8 @@ import { uniq } from './helpers/pos2-harness.js';
 
 /**
  * Opening stock written after the books began (docs/engineering/late-opening-stock-contract.md, T-1 to T-7; bug 53) on real PostgreSQL,
- * through the API as the runtime role. Three books, each over the last three months, whatever today is: the stock of the repro with
- * reopenings and attacks; every case of the rate; a month closed wrong by the schema before.
+ * through the API as the runtime role. Books over the last three months, whatever today is: the stock of the repro with reopenings and
+ * attacks; every case of the rate; a receipt of a later month and a changed default price; a month closed wrong by the schema before.
  */
 const MIGRATION = '202612310960_accounts_late_opening_stock';
 const connectionString = process.env.TEST_DATABASE_URL!;
@@ -157,10 +157,17 @@ describe('the repro, reopenings, and who may not', () => {
     const two = await on(day(M3, 2), () => other('/api/inventory/stock/opening', { item_id: goods.id, location_id: place.id, quantity: '10' }));
     expect(two).toHaveProperty('id');
     expect((await k.preview(M3)).figures).toEqual(mine);
+    // No form writes these: goods of one branch on a place of the other belong to neither.
+    await k.asOwner(async q => {
+      for (const [item, at] of [[w.item, place.id], [goods.id, w.store]]) await q(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, created_at) VALUES ($1, $2, $3, 'OPENING', 6, $4::date + 2)`, [randomUUID(), item, at, M3]);
+    });
     const read = (branch: string) => k.rt(`SELECT r.item_name, r.quantity::float AS quantity, r.rate::float AS rate FROM inventory_accounts_late_opening_read($1, $2, $3, now(), (SELECT array_agg(id) FROM stock_movement WHERE movement_type = 'OPENING' AND created_at < $2::date + 10)) r`, [branch, M3, last(M3)]);
     expect(await read('branch-two')).toEqual([{ item_name: goods.item_name, quantity: 10, rate: 70 }]);
     expect((await read(B)).some(x => x.item_name === goods.item_name)).toBe(false);
     expect((await read(B)).length).toBe(3);
+    // What is written after the moment the figures are asked for is not in them: not in the stock, not in the capital.
+    const known = async (moment: string) => (await k.rt(`SELECT late_opening::float AS late, jsonb_array_length(late_items) AS items FROM acc_month_figures($1, $2, $3::timestamp AT TIME ZONE 'Asia/Karachi')`, [B, id, moment]))[0];
+    expect([await known(`${day(M3, 2)} 11:00`), await known(`${day(M3, 2)} 13:00`)]).toEqual([{ late: 0, items: 0 }, { late: 300, items: 1 }]);
 
     const client = await k.h.runtime.connect();
     try {
@@ -182,9 +189,9 @@ describe('the repro, reopenings, and who may not', () => {
     await expect(k.asOwner(q => q(`UPDATE acc_month_close SET late_opening = 'NaN'`))).rejects.toThrow(/violates check constraint/);
     await expect(k.asOwner(q => q('UPDATE acc_month_close SET late_opening = -1, food_used = food_used - late_opening - 1'))).rejects.toThrow(/acc_month_close_late_opening_check/);
     await expect(k.asOwner(q => q('UPDATE acc_month_close SET late_opening = late_opening + 1'))).rejects.toThrow(/acc_month_close_food/);
-    expect(await rows(`SELECT proname FROM pg_proc WHERE pronamespace = $1::regnamespace AND proname IN ('acc_month_figures', 'inventory_accounts_late_opening_read', 'acc_close_month')
+    expect(await rows(`SELECT proname FROM pg_proc WHERE pronamespace = $1::regnamespace AND proname IN ('acc_month_figures', 'inventory_accounts_late_opening_read', 'inventory_accounts_rate_without_average', 'acc_close_month')
       AND (proconfig @> ARRAY[$2::text]) AND NOT (proacl::text ~ '[{,]=X/') ORDER BY 1`, [k.h.schema, `search_path=${k.h.schema}, pg_temp`]))
-      .toEqual([{ proname: 'acc_close_month' }, { proname: 'acc_month_figures' }, { proname: 'inventory_accounts_late_opening_read' }]);
+      .toEqual([{ proname: 'acc_close_month' }, { proname: 'acc_month_figures' }, { proname: 'inventory_accounts_late_opening_read' }, { proname: 'inventory_accounts_rate_without_average' }]);
   }, 60_000);
 });
 
@@ -234,6 +241,12 @@ describe('the rate of every case, the days that count, and stock without a rate'
     expect((await k.close(M1)).figures).toMatchObject(figures);
     expect(await k.taken(M1)).toEqual(FIRST);
     await k.right(M1);
+
+    // Sold below zero before its first receipt: that receipt took in nothing either, so today's default price, not a rate worked back from it.
+    const below = async (stock: string) => k.asOwner(q => q('UPDATE item_cost_history SET stock_before = $2 WHERE item_id = $1', [k.items.AllUsed!.id, stock]));
+    await below('-3');
+    expect(await k.rt(`SELECT inventory_accounts_rate_without_average($1, $2, $3::timestamp AT TIME ZONE 'Asia/Karachi')::float AS rate`, [B, k.items.AllUsed!.id, day(M1, 4)])).toEqual([{ rate: 30 }]);
+    await below('0');
   }, 120_000);
 
   it('T-4: rated in the next month: taken there, and only that one; the earlier month closed again takes it back', async () => {
@@ -253,6 +266,102 @@ describe('the rate of every case, the days that count, and stock without a rate'
     expect(await k.taken(M2)).toEqual({ NextMonth: [5, 20, 100] });
     expect(new Set((await k.stepLines(M2, 2)).map(x => x.join()))).toEqual(new Set(['P12,3010,200', 'P12,1310,-200']));
     for (const month of [M1, M2]) await k.right(month);
+  }, 60_000);
+});
+
+describe('the first receipt in a later month, and a changed default price', () => {
+  const k = books('late53d');
+  const { w, on, rows } = k;
+  /** [opening, purchases, late opening, closing, food] of a close. */
+  const numbers = ({ figures: f }: Json) => [f.opening_stock, f.purchases, f.late_opening, f.closing_stock, f.food_used].map(Number);
+  let capital = 0;
+  beforeAll(async () => {
+    await k.start();
+    for (const [name, price] of [['Start', '40'], ['StartNoPrice', null], ['Sugar', '500'], ['Ghee', '50'], ['Never', '100']] as const) await k.item(name, price);
+  }, 180_000);
+  afterAll(() => k.h.tearDown());
+
+  it('T-4b: the opening entry (10.2), made after a receipt and a price change, takes old goods at what the receipt took them for', async () => {
+    await on(addDays(M1, -1), async () => { await k.typed('Start', '10'); await k.typed('StartNoPrice', '5'); });
+    await on(day(M1, 2), async () => { await k.buy('Start', day(M1, 2), '10', '70'); await k.buy('StartNoPrice', day(M1, 2), '5', '12'); });
+    await k.price('Start', '70');
+    await on(M1, () => k.opening({ 1020: '50000', 1110: '100000' }), '10:00');
+    expect(await k.balance('1310')).toBe(460); // 10 x 40 and 5 x 12, not 10 x 70
+    capital = await k.balance('3010');
+  }, 60_000);
+
+  it('T-4a: closed before the receipt and reopened after it, and closed only after it: food 0, the capital holds the goods once, no second entry', async () => {
+    await on(day(M1, 20), async () => { await k.typed('Sugar', '20'); await k.typed('Never', '3'); });
+    await k.runNow();
+    expect(numbers(await k.close(M1))).toEqual([460, 760, 10300, 11520, 0]);
+    await on(day(M2, 2), () => k.buy('Sugar', day(M2, 2), '20', '900'));
+    await on(day(M2, 10), () => k.typed('Ghee', '10'));
+    await on(day(M3, 2), () => k.buy('Ghee', day(M3, 2), '10', '90'));
+    await k.price('Sugar', '900');
+    await k.price('Ghee', '90');
+    await k.runNow();
+    const [second, third] = [[11520, 18000, 500, 30020, 0], [30020, 900, 0, 30920, 0]];
+    expect(numbers(await k.close(M2))).toEqual(second);
+    expect(numbers(await k.close(M3))).toEqual(third);
+    expect(await k.taken(M2)).toEqual({ Ghee: [10, 50, 500] });
+    for (const [month, figures] of [[M1, [460, 760, 10300, 11520, 0]], [M2, second], [M3, third]] as const) {
+      await k.reopen(month);
+      const again = await k.close(month);
+      expect([numbers(again), again.entry]).toEqual([figures, null]);
+    }
+    expect([(await k.balance('3010')) - capital, await k.balance('5010')]).toEqual([-10800, 0]);
+    for (const month of [M1, M2, M3]) await k.right(month);
+  }, 90_000);
+
+  it('T-4b: no receipt ever: the changed price is food of the month closed after it, and the capital\'s once the earlier ones are closed again', async () => {
+    await k.price('Never', '150');
+    await k.reopen(M3);
+    expect(numbers(await k.close(M3))).toEqual([30020, 900, 0, 31070, -150]);
+    await k.reopen(M1);
+    expect(numbers(await k.close(M1))).toEqual([460, 760, 10450, 11670, 0]);
+    expect(numbers(await (k.reopen(M2).then(() => k.close(M2))))).toEqual([11670, 18000, 500, 30170, 0]);
+    expect(numbers(await (k.reopen(M3).then(() => k.close(M3))))).toEqual([30170, 900, 0, 31070, 0]);
+    expect([(await k.balance('3010')) - capital, await k.balance('5010')]).toEqual([-10950, 0]);
+    for (const month of [M1, M2, M3]) await k.right(month);
+    // The opening stock read again now: as its entry took it.
+    const read = await k.rt(`SELECT item_id, unit_cost::float AS rate, cost_source, value::float AS value FROM inventory_accounts_stock_read($1, $2, now())`, [B, M1]);
+    const of = (name: string) => read.find(x => x.item_id === k.items[name]!.id);
+    expect([of('Start'), of('StartNoPrice')]).toMatchObject([{ rate: 40, cost_source: 'RECEIPT', value: 400 }, { rate: 12, cost_source: 'RECEIPT', value: 60 }]);
+  }, 60_000);
+
+  it('Checks with 5,000 late items: in a moment; only the one its close does not hold is named', async () => {
+    await k.reopen(M3);
+    await k.asOwner(async q => {
+      await q(`INSERT INTO item_master SELECT r.* FROM item_master i CROSS JOIN generate_series(1, 5000) n CROSS JOIN LATERAL jsonb_populate_record(NULL::item_master, to_jsonb(i)
+        || jsonb_build_object('id', gen_random_uuid(), 'item_code', 'LATE-' || n, 'item_name', 'Late ' || n, 'default_price', 7)) r WHERE i.id = $1`, [k.items.Never!.id]);
+      await q(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, created_at) SELECT gen_random_uuid(), id, $1, 'OPENING', 3, $2::date + 10 FROM item_master WHERE item_code LIKE 'LATE-%'`, [w.store, M3]);
+    });
+    expect(numbers(await k.close(M3))).toEqual([30170, 900, 105000, 136070, 0]);
+    const began = Date.now();
+    await k.right(M3);
+    expect(Date.now() - began).toBeLessThan(3000);
+    const one = (await rows(`SELECT id FROM item_master WHERE item_code = 'LATE-77'`))[0]!.id;
+    const id = await k.monthId(M3);
+    await k.asOwner(q => q(`UPDATE acc_month_close c SET late_items = (SELECT jsonb_agg(x) FROM jsonb_array_elements(c.late_items) x WHERE x->>'item_id' <> $1) WHERE c.month_id = $2 AND jsonb_array_length(c.late_items) = 5000`, [one, id]));
+    expect(await k.checks(M3)).toMatchObject({ all_equal: false, differences: 0, unbooked_opening: [{ item_name: 'Late 77', location_name: 'Main Store', quantity: '3.000000', unit: 'KG' }] });
+  }, 120_000);
+});
+
+describe('a close held up past midnight', () => {
+  const k = books('late53e');
+  const M0 = firstOf(today);
+  beforeAll(async () => {
+    await k.world(M0);
+    await k.opening({ 1020: '50000', 1110: '100000' });
+  }, 180_000);
+  afterAll(() => k.h.tearDown());
+
+  it('T-7: begun before the month was over it does not lock, although the month is over when it goes on', async () => {
+    const lock = async () => (await k.rows('SELECT acc_close_month($1, $2, $3, ARRAY(SELECT id FROM stock_location)) AS a', [B, await k.monthId(M0), k.h.users.Owner!.id]))[0]!.a;
+    await expect(lock()).rejects.toThrow(/MONTH_NOT_OVER/);
+    await k.rows(`CREATE OR REPLACE FUNCTION acc_today() RETURNS date LANGUAGE sql STABLE AS $f$ SELECT '${firstOf(addDays(M0, 31))}'::date $f$`);
+    expect(await lock()).toBe('NOT_SETTLED');
+    expect(await k.rows('SELECT 1 FROM acc_month_close')).toEqual([]);
   }, 60_000);
 });
 

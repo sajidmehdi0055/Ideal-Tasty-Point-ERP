@@ -862,14 +862,14 @@ GRANT INSERT (special_date) ON pos_follow_up_call TO :"runtime_role";
 -- Mahir parity slice 10.4b (migration 202612310830_accounts_purchase_stock_entries, docs/engineering/mahir-10.4-purchase-stock-entries-contract.md 3 to 5).
 -- As 10.3: entries are written by acc_post_event and acc_close_month (SECURITY DEFINER) only. No EXECUTE on inventory_accounts_event_read and acc_event_lines, which they
 -- call inside, no write on acc_month_close, and still none on the source columns, acc_entry_line.rule and acc_source_skip.
--- Migration 202612310960_accounts_late_opening_stock (docs/engineering/late-opening-stock-contract.md 4) makes acc_month_figures anew and adds inventory_accounts_late_opening_read: without this block after it preview and close fail.
+-- Migration 202612310960_accounts_late_opening_stock (docs/engineering/late-opening-stock-contract.md 4) makes acc_month_figures anew and adds inventory_accounts_late_opening_read and inventory_accounts_rate_without_average: without this block after it opening balances, preview and close fail. After its Down run the script of the release before.
 GRANT SELECT ON acc_purchase_tax_setting, acc_month_close TO :"runtime_role";
 GRANT INSERT (id, branch_id, claimed_back, created_by) ON acc_purchase_tax_setting TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION acc_purchase_tax_claimed(text, timestamptz), acc_event_day(text, date, date), acc_pending_events(text), acc_post_event(text, text, uuid, text),
   acc_sort_pairs(text), acc_month_figures(text, uuid, timestamptz), acc_check_month_lock(text, date, date), acc_close_month(text, uuid, uuid, uuid[]),
   inventory_accounts_events_read(text, date, timestamptz), inventory_accounts_month_read(text, date, date, timestamptz),
   inventory_accounts_supplier_days_read(text, date, date, timestamptz), inventory_accounts_stock_days_read(text, date, date),
-  inventory_accounts_late_opening_read(text, date, date, timestamptz, uuid[]) TO :"runtime_role";
+  inventory_accounts_late_opening_read(text, date, date, timestamptz, uuid[]), inventory_accounts_rate_without_average(text, uuid, timestamptz) TO :"runtime_role";
 
 -- UI Counter 7 (migration 202612310850_pos_due_orders, docs/engineering/ui-counter-7-due-order-contract.md). A press of "Due" and its
 -- end: the amounts and both times are stamped by the guard (no grant). No DELETE or TRUNCATE.

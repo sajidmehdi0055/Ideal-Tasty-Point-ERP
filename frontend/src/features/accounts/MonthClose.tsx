@@ -414,7 +414,7 @@ export function MonthFiguresDialog({ month, onClose }: { month: Month; onClose: 
               ) : null}
             </p>
             {foodBelowZero(close.figures) ? (
-              <BelowZeroNotice reasons={[...BELOW_ZERO_REASONS, 'Shuru ka stock hisaab shuru hone ke baad likha gaya tha']}>Theek karne ke liye Owner mahina dobara khole aur phir band kare.</BelowZeroNotice>
+              <BelowZeroNotice reasons={figure(close.figures.late_opening) === '' ? [...BELOW_ZERO_REASONS, 'Shuru ka stock hisaab shuru hone ke baad likha gaya tha'] : BELOW_ZERO_REASONS}>Pehle wajah theek karein, phir Owner mahina dobara khole aur band kare.</BelowZeroNotice>
             ) : null}
             <FoodTable figures={close.figures} name={name} />
             {close.uncounted.length > 0 ? (

@@ -83,11 +83,13 @@ export async function sortPairs(db: Db, branchId: string): Promise<{ lines: [str
 /** Opening stock written in the month (`YYYY-MM`) after the books began, which its last lock did not take: only of a locked month of the books. */
 async function unbookedOpening(db: Db, branchId: string, month: string, booksFrom: string): Promise<UnbookedOpening[]> {
   const rows = (await db.query<Omit<UnbookedOpening, 'unit'> & { item_id: string }>(
-    `SELECT r.item_id, r.item_name, r.location_name, ${ymd('r.day')} AS date, r.quantity::text AS quantity
+    `WITH taken AS MATERIALIZED ( -- its ids once: NOT IN is then one hashed look per row
+       SELECT (x->>'movement_id')::uuid AS id FROM jsonb_array_elements((SELECT c.late_items FROM acc_month_close c JOIN acc_month o ON o.id = c.month_id
+         WHERE o.branch_id = $1 AND o.start_date = $2::date ORDER BY c.close_no DESC LIMIT 1)) x)
+     SELECT r.item_id, r.item_name, r.location_name, ${ymd('r.day')} AS date, r.quantity::text AS quantity
      FROM acc_month m CROSS JOIN LATERAL inventory_accounts_late_opening_read($1, m.start_date, m.end_date, now(), NULL) r
      WHERE m.branch_id = $1 AND m.start_date = $2::date AND m.start_date >= $3::date AND m.status = 'LOCKED'
-       AND NOT EXISTS (SELECT 1 FROM (SELECT c.late_items FROM acc_month_close c WHERE c.month_id = m.id ORDER BY c.close_no DESC LIMIT 1) c
-         CROSS JOIN LATERAL jsonb_array_elements(c.late_items) x WHERE (x->>'movement_id')::uuid = r.movement_id)
+       AND r.movement_id NOT IN (SELECT t.id FROM taken t)
      ORDER BY r.day, r.item_name, r.location_name, r.movement_id`, [branchId, `${month}-01`, booksFrom])).rows;
   const units = await readItemUnits(db, branchId, rows.map(row => row.item_id));
   return rows.map(({ item_id: id, ...row }) => ({ ...row, unit: units.get(id)! }));

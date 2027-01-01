@@ -54,6 +54,7 @@ const STORE_ROWS: readonly Row[] = [
   ['Supplier ka purana baqaya baad mein barhaya', 'Owner ka lagaya hua paisa', 'Suppliers ka baqaya', 'Likhne ke din'],
   ['Zaya maal', 'Zaya (wastage)', 'Stock', 'OK hone ke din'],
   ['Mahine ki ginti', 'Istemal hua maal', 'Stock', 'Mahina band karte waqt'],
+  ['Shuru ka stock jo baad mein likha', 'Stock', 'Owner ka lagaya hua paisa', 'Mahina band karte waqt'],
 ];
 const HAND_ROWS: readonly Row[] = [
   ['Tankhwah, kiraya, bijli, internet', 'Us kharche ka khata', 'Office cash / Bank'],

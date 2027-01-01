@@ -98,7 +98,8 @@ describe('Automatic entries, tab Kharid ka tax', () => {
     manager.unmount();
     open('/accounts/automatic?tab=tax', 'MANAGER', ['accounts.chart.manage']);
     expect(screen.queryByRole('tab', { name: 'Kharid ka tax' })).not.toBeInTheDocument();
-    expect(screen.getByRole('table', { name: 'Kharid aur stock' })).toBeInTheDocument();
+    const late = within(screen.getByRole('table', { name: 'Kharid aur stock' })).getByRole('row', { name: /^Shuru ka stock jo baad mein likha/ });
+    expect([...late.children].map(cell => cell.textContent)).toEqual(['Shuru ka stock jo baad mein likha', 'Stock', 'Owner ka lagaya hua paisa', 'Mahina band karte waqt']);
     expect(api.getPurchaseTax).not.toHaveBeenCalled();
   });
 
@@ -648,18 +649,24 @@ describe('Years & months, closing a month', () => {
   });
 
   it('a saved month below zero: badge in the list, the notice with one more reason and the way to put it right', async () => {
-    const close = { ...MONTH_CLOSE, uncounted: [], figures: { ...FIGURES, late_opening: '250.00', food_used: '-10000.00', food_cost: '8000.00' } };
+    const close = { ...MONTH_CLOSE, uncounted: [], figures: { ...FIGURES, food_used: '-10000.00', food_cost: '8000.00' } };
     vi.mocked(api.getYears).mockResolvedValue({ ...YEARS, years: [{ ...YEAR, months: [{ ...JANUARY, close }, FEBRUARY] }] });
     const shown = open('/accounts/years?month=m-1', 'OWNER');
     const dialog = await screen.findByRole('dialog', { name: 'January 2027: khane ki laagat' });
     expect(within(dialog).getByText(BELOW)).toBeInTheDocument();
-    expect(within(dialog).getByRole('row', { name: /^\+ Shuru ka stock jo baad mein likha/ })).toHaveTextContent('250');
     const reasons = within(dialog).getByRole('list', { name: 'Khane ka kharcha minus mein kyun' });
     expect(within(reasons).getAllByRole('listitem').map(item => item.textContent)).toEqual([...REASONS, 'Shuru ka stock hisaab shuru hone ke baad likha gaya tha']);
-    expect(reasons.nextElementSibling).toHaveTextContent(/^Theek karne ke liye Owner mahina dobara khole aur phir band kare\.$/);
+    expect(reasons.nextElementSibling).toHaveTextContent(/^Pehle wajah theek karein, phir Owner mahina dobara khole aur band kare\.$/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Wapas' }));
     expect(screen.getByRole('row', { name: /January 2027/ })).toHaveTextContent('January 2027BandKharcha minus mein8,000');
     shown.unmount();
+    // Such stock is in this close already: it stands in the table and is no reason.
+    vi.mocked(api.getYears).mockResolvedValue({ ...YEARS, years: [{ ...YEAR, months: [{ ...JANUARY, close: { ...close, figures: { ...close.figures, late_opening: '250.00' } } }, FEBRUARY] }] });
+    const taken = open('/accounts/years?month=m-1', 'OWNER');
+    const held = await screen.findByRole('dialog', { name: 'January 2027: khane ki laagat' });
+    expect(within(held).getByRole('row', { name: /^\+ Shuru ka stock jo baad mein likha/ })).toHaveTextContent('250');
+    expect(within(within(held).getByRole('list', { name: 'Khane ka kharcha minus mein kyun' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(REASONS);
+    taken.unmount();
     vi.mocked(api.getYears).mockResolvedValue({ ...YEARS, years: [{ ...YEAR, months: [{ ...JANUARY, close: { ...close, figures: { ...FIGURES, food_used: '0.00', other_used: '-5.00' } } }, FEBRUARY] }] });
     open('/accounts/years?month=m-1', 'OWNER');
     expect(within(await screen.findByRole('dialog', { name: 'January 2027: khane ki laagat' })).queryByText(BELOW)).not.toBeInTheDocument();

@@ -12905,6 +12905,7 @@ Bodies are in the migration files.
 | `inventory_accounts_events_read` | `p_branch_id text, p_start date, p_known timestamp with time zone` | `TABLE(kind text, source_id uuid, step text, number text, event_date date, written_at timestamp with time zone)` | sql |
 | `inventory_accounts_late_opening_read` | `p_branch_id text, p_from date, p_to date, p_known timestamp with time zone, p_also uuid[]` | `TABLE(movement_id uuid, item_id uuid, item_name text, location_id uuid, location_name text, day date, quantity numeric, rate numeric)` | sql |
 | `inventory_accounts_month_read` | `p_branch_id text, p_from date, p_to date, p_known timestamp with time zone` | `TABLE(part text, location_id uuid, location_name text, items integer, open_counts integer, amount numeric)` | sql |
+| `inventory_accounts_rate_without_average` | `p_branch_id text, p_item_id uuid, p_from timestamp with time zone` | `numeric` | sql |
 | `inventory_accounts_stock_days_read` | `p_branch_id text, p_from date, p_to date` | `TABLE(day date, purchases numeric, returned numeric, wasted numeric)` | sql |
 | `inventory_accounts_stock_read` | `p_branch_id text, p_start date, p_known timestamp with time zone` | `TABLE(item_id uuid, item_code text, item_name text, location_id uuid, location_name text, quantity numeric, unit_cost numeric, cost_source text, value numeric)` | sql |
 | `inventory_accounts_supplier_days_read` | `p_branch_id text, p_from date, p_to date, p_known timestamp with time zone` | `TABLE(day date, supplier_id uuid, supplier_name text, balance numeric)` | sql |
