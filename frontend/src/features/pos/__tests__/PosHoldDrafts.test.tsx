@@ -191,6 +191,10 @@ describe('Mahir 1.6: cart ↔ held order (F-3, F-4)', () => {
     expect(draftTitle(D_PEPSI)).toBe('Walk-in · Takeaway · 16:30');
     expect(draftTitle(D_SARA)).toBe('Sara Ahmed · Delivery · 16:40');
     expect(draftTitle(draft({ id: 'x', snapshot: snapshot({ order_type: 'DINE_IN', pos_table_id: 't4' }) }), [{ id: 't4', name: 'T4' }])).toBe('T4 · Dine-in · 16:30');
+    // CRM-6 (PKQ-372): the table and the customer's name together; a table that is gone leaves the name.
+    const both = draft({ id: 'y', snapshot: snapshot({ order_type: 'DINE_IN', pos_table_id: 't4', customer_name: 'Sara Ahmed' }) });
+    expect(draftTitle(both, [{ id: 't4', name: 'T4' }])).toBe('T4 · Sara Ahmed · Dine-in · 16:30');
+    expect(draftTitle(both, [])).toBe('Sara Ahmed · Dine-in · 16:30');
     expect(draftItems(D_SARA)).toBe('Chicken Tikka Pizza (Medium), Zinger Burger, Pepsi (Regular) ×2');
   });
 

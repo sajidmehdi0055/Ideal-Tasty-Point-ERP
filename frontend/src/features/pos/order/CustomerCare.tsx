@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Button, Modal, useToast } from '../../../design-system/components';
 import { formatDate } from '../../../lib/format';
+import { useMediaQuery } from '../../../lib/use-media-query';
 import { saveAllergyPreference } from '../api';
 import { AllergyBox } from '../customer-labels';
 import { describePosError } from '../messages';
@@ -26,6 +27,8 @@ export const CARE_TEXT = {
   applied: 'Lag gaya',
   askFirst: 'Pehle customer se poochein',
   write: '+ Allergy ya pasand likhein',
+  /** The one line of the closed part on a small screen. */
+  short: 'Pasand',
   title: (name: string) => `${name}: allergy aur pasand`,
   restFixed: 'Naam, number, udhaar aur baqi record yahan se nahi badalta.',
   newCustomer: 'Naya customer',
@@ -36,6 +39,9 @@ export const CARE_TEXT = {
   retry: 'Dobara koshish',
   saved: 'Allergy aur pasand save ho gayi',
 } as const;
+
+/** PKQ-371: on a screen this low (1366x768, a phone) "Pichli dafa" and "Hamesha ki pasand" are one line until pressed. */
+export const LOW_SCREEN = '(max-height: 899px)';
 
 /** R-5: the kitchen remark with `text` added after it, or null when it would pass the limit (never cut). */
 export function appendRemark(remark: string, text: string): string | null {
@@ -89,7 +95,8 @@ function Suggestion({
 
 /**
  * The strip under the picked customer of a new order (board "Pasand" A, B): no box without its text, and nothing at
- * all for a customer with neither allergy, preference nor a last-time text (board C: only `CareLink`).
+ * all for a customer with neither allergy, preference nor a last-time text (board C: only `CareLink`). On a low screen
+ * the two suggestions are one line that opens when pressed (PKQ-371); the allergy always shows in full.
  */
 export function CustomerCareStrip({
   customer,
@@ -109,6 +116,10 @@ export function CustomerCareStrip({
 }) {
   const { state, retry } = useCustomerHistory(canRead ? customer.id : null);
   const [refused, setRefused] = useState<{ customerId: string; which: 'last' | 'preference' } | null>(null);
+  const low = useMediaQuery(LOW_SCREEN);
+  /** The customer whose closed part was opened: another customer starts closed. */
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const open = !low || openFor === customer.id;
   const allergy = (customer.allergy ?? '').trim();
   const preference = (customer.preference ?? '').trim();
   const last = canRead && state.status === 'live' ? lastSaid(state.history.last_orders) : null;
@@ -142,7 +153,22 @@ export function CustomerCareStrip({
       ) : null}
       {suggests || failed ? (
         <div className="flex flex-col gap-1.5 rounded-control border border-line px-3 py-1.5">
-          {last && onKitchenRemark ? (
+          {low && suggests ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpenFor(open ? null : customer.id)}
+              data-testid="care-toggle"
+              className="-mx-1 flex min-h-8 items-center gap-2 rounded-control px-1 text-left text-[13.5px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              <span className="shrink-0 font-bold text-ink-secondary">{CARE_TEXT.short}:</span>
+              <span className="min-w-0 flex-1 truncate font-semibold text-ink">{[last?.text, preference].filter(Boolean).join(' · ')}</span>
+              <span aria-hidden="true" className="shrink-0 text-ink-secondary">
+                {open ? '▴' : '▾'}
+              </span>
+            </button>
+          ) : null}
+          {open && last && onKitchenRemark ? (
             <Suggestion
               label={CARE_TEXT.lastTime(formatDate(last.at))}
               text={last.text}
@@ -162,7 +188,7 @@ export function CustomerCareStrip({
               </Button>
             </p>
           ) : null}
-          {preference && onKitchenRemark ? (
+          {open && preference && onKitchenRemark ? (
             <Suggestion
               label={CARE_TEXT.preference}
               text={preference}
@@ -172,7 +198,7 @@ export function CustomerCareStrip({
               testId="care-preference"
             />
           ) : null}
-          {suggests && nothingApplied ? <p className="text-[11.5px] text-ink-secondary">{CARE_TEXT.askFirst}</p> : null}
+          {open && suggests && nothingApplied ? <p className="text-[11.5px] text-ink-secondary">{CARE_TEXT.askFirst}</p> : null}
         </div>
       ) : null}
     </div>

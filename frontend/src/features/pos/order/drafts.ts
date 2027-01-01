@@ -161,11 +161,11 @@ export function draftCartFields(
   };
 }
 
-/** D-11: "customer name or Walk-in (or the table) · order type · hh:mm" — a held order has no number. */
+/** D-11: "customer name or Walk-in (or the table) · order type · hh:mm" — a held order has no number. CRM-6 (PKQ-372): a dine-in order with both shows "table · customer name". */
 export function draftTitle(draft: PosDraft, tables: readonly { id: string; name: string }[] = []): string {
   const snapshot = draft.snapshot;
   const table = snapshot.order_type === 'DINE_IN' && snapshot.pos_table_id ? tables.find(entry => entry.id === snapshot.pos_table_id)?.name : undefined;
-  const who = text(snapshot.customer_name) ?? table ?? HOLD_TEXT.walkIn;
+  const who = [table, text(snapshot.customer_name)].filter(Boolean).join(' · ') || HOLD_TEXT.walkIn;
   return `${who} · ${ORDER_TYPE_LABELS[snapshot.order_type]} · ${formatTime(draft.created_at)}`;
 }
 

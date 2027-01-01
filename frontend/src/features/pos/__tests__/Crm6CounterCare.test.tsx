@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ToastProvider } from '../../../design-system/components';
 import { renderWithAuth } from '../../../test/auth';
+import { stubMatchMedia } from '../../../test/media';
 import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
 import { CUSTOMER_NOT_PICKED, validateCustomer } from '../order/cart';
 import { appendRemark, CARE_TEXT, CustomerCareStrip } from '../order/CustomerCare';
@@ -209,6 +210,7 @@ describe('CRM-6 R-1: the optional customer of a new dine-in order (board "Dine-i
 
     await user.click(await screen.findByTestId('hold-orders-button'));
     const dialog = await screen.findByRole('dialog', { name: 'Hold orders' });
+    expect(within(dialog).getByTestId('draft-dr1')).toHaveTextContent(/T4 · Ali Khan · Dine-in · /);
     await user.click(await within(dialog).findByRole('button', { name: 'Wapas laayen' }));
     await waitFor(() => expect(orderType()).toHaveValue('DINE_IN'));
     await waitFor(() => expect(search()).toHaveValue('Ali Khan · 0300 1234567'));
@@ -287,6 +289,29 @@ describe('CRM-6 R-5: allergy, "Pichli dafa kaha tha" and "Hamesha ki pasand" in 
     expect(screen.getByTestId('cart-remark-kitchen')).toHaveTextContent(`Kitchen: ${'y'.repeat(41)}`);
     expect(screen.getByTestId('cart-remark-kitchen').textContent).not.toContain('x');
     expect(within(preference).getByRole('button', { name: 'Lagayein: Hamesha ki pasand' })).toBeInTheDocument();
+  });
+
+  it('a small screen (PKQ-371): the suggestions are one line, opened and closed by pressing it; the allergy stays in full', async () => {
+    stubMatchMedia({ low: true });
+    stub(ALI_CARE);
+    const user = await openCounter();
+    await addPepsi(user);
+    await pickAli(user);
+    expect(await within(cart()).findByTestId('care-allergy')).toHaveTextContent(ALLERGY);
+    const toggle = within(cart()).getByTestId('care-toggle');
+    await waitFor(() => expect(toggle).toHaveTextContent('Pasand:Chicken Karahi: kam mirch · Extra chutney'));
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('care-last')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('care-preference')).not.toBeInTheDocument();
+    toggle.focus();
+    await user.keyboard('{Enter}');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(within(cart()).getByTestId('care-last')).toBeInTheDocument();
+    await user.click(within(cart()).getByRole('button', { name: 'Lagayein: Hamesha ki pasand' }));
+    expect(screen.getByTestId('cart-remark-kitchen')).toHaveTextContent('Kitchen: Extra chutney');
+    await user.click(toggle);
+    expect(screen.queryByTestId('care-preference')).not.toBeInTheDocument();
+    expect(screen.getByTestId('cart-remark-kitchen')).toHaveTextContent('Kitchen: Extra chutney');
   });
 
   it('C: a customer with no allergy, preference or last-time text gets no box, only "+ Allergy ya pasand likhein"', async () => {

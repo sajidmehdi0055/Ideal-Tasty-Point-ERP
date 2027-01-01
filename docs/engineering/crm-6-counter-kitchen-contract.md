@@ -22,7 +22,9 @@ Not touched: bill totals, tax, discounts, payments, credit (limit, approval, led
 - **R-6 OWNER** The Counter's "Naya customer" form takes allergy and preference (limits of CRM-2 R-1).
 - **R-7 OWNER (PKQ-369)** A Cashier writes only the allergy and the preference of an existing customer, from the Counter; who and when is recorded. Everything else stays with `customer.credit.manage`. **DEFAULT** right = `COUNTER_CUSTOMER_ADD` (`pos.order.create` and `customer.view`, PKQ-102); a switched-off customer is refused.
 - **R-8 OWNER** A dine-in order with a customer counts for his page, lists, reports and levels like his other orders. Checked: `customer-figures-sql.ts` and the CRM-1 to CRM-5 reads select by `o.customer_id` only; the one order-type condition is the filter the user picks in "Top customers" (`crm-reports-sql.ts`). Nothing to change.
-- **R-9 OPEN (Q-1)** The customer's number on a dine-in bill. Until answered a dine-in bill prints as a takeaway bill prints today: the name, no number.
+- **R-9 OWNER (PKQ-370)** A dine-in bill prints the customer's name, no number (as a takeaway bill).
+- **R-10 OWNER (PKQ-371)** On a small screen "Pichli dafa" and "Hamesha ki pasand" are one line ("Pasand: …") that opens when pressed. **DEFAULT** small = lower than 900 px; another customer starts closed; the allergy and a read error never fold.
+- **R-11 OWNER (PKQ-372)** A held dine-in order's title has the table and the customer's name: "T4 · Ali Khan · Dine-in · 16:30".
 
 ## 3. Database
 
@@ -98,7 +100,7 @@ Old tests that must pass: integration pos-orders, pos-orders-db, pos-payments, p
 
 ## 8. Open
 
-- **Q-1 (owner)** PKQ-369 (5) says a dine-in bill shows "name and number as a takeaway bill does". A takeaway bill prints the name only; the number is printed on delivery bills (`receipt-sql.ts`, `readOrderPrint`). (a) dine-in like takeaway today: name only (built now, no change); (b) name and number on dine-in bills only; (c) on dine-in and takeaway bills. (b) and (c) are one condition in that statement.
+- **Q-1** answered: R-9.
 - **Q-2 (Master)** The change of a dine-in order's customer is in the audit and the activity log, not in the order's "Item history" (`order-history.ts`); the waiter's change is not there either. Add an event only if wanted.
 
 ## 9. Review record

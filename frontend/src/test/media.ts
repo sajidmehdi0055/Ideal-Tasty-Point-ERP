@@ -7,6 +7,8 @@ export interface MediaState {
   hover: boolean;
   /** `(prefers-color-scheme: dark)` */
   dark: boolean;
+  /** `(max-height: 899px)` — a low window (1366x768, a phone) */
+  low: boolean;
 }
 
 /**
@@ -16,12 +18,13 @@ export interface MediaState {
  * Unknown queries never match. Undo with vi.unstubAllGlobals().
  */
 export function stubMatchMedia(initial: Partial<MediaState> = {}) {
-  const state: MediaState = { wide: false, hover: false, dark: false, ...initial };
+  const state: MediaState = { wide: false, hover: false, dark: false, low: false, ...initial };
   const listeners = new Set<() => void>();
   const evaluate = (query: string) => {
     if (query.includes('min-width: 768px')) return state.wide;
     if (query.includes('hover: hover')) return state.hover;
     if (query.includes('prefers-color-scheme: dark')) return state.dark;
+    if (query.includes('max-height: 899px')) return state.low;
     return false;
   };
   vi.stubGlobal(
