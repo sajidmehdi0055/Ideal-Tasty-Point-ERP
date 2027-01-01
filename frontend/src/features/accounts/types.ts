@@ -395,6 +395,7 @@ export interface CheckedDay {
   rider_cash: PartyCheck | null;
   rider_debt: PartyCheck | null;
   customers: PartyCheck | null;
+  due_orders: Compared | null;
 }
 /** The checks of the counter (10.3); with purchase and stock: `Checks`. */
 export interface CounterChecks {
@@ -481,6 +482,12 @@ export interface MonthClose {
   closed_at: string;
 }
 export type MonthBlocker = 'MONTH_LOCKED' | 'YEAR_CLOSED' | 'MONTH_NOT_OVER' | 'MONTH_HAS_WAITING' | 'MONTH_HAS_UNPOSTED' | 'EARLIER_MONTH_OPEN';
+/** PKQ-265. Name and phone are null without `customer.view` and `pos.order.view`. */
+export interface DueOrdersLeft {
+  count: number;
+  total: string;
+  rows: { order_id: string; order_number: number; business_date: string; customer_name: string | null; customer_phone: string | null; due_by_name: string | null; due: string }[];
+}
 export interface ClosePreview {
   id: string;
   start_date: string;
@@ -495,6 +502,8 @@ export interface ClosePreview {
   figures: FoodFigures | null;
   uncounted: UncountedPlace[];
   unvalued: UnvaluedItem[];
+  /** Orders of the month and earlier still in Due orders: a warning, it never keeps the month open. */
+  due_orders: DueOrdersLeft;
   can_lock: boolean;
   /** A place was not counted: only an Owner locks, naming the places. */
   needs_owner: boolean;

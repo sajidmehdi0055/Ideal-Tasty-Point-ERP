@@ -6,6 +6,7 @@ import type { FileUpload } from '../../platform/files/file-routes.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import { CSV_EXPORT_MAX_ROWS, csvFile } from '../../platform/text/csv.js';
 import { idSchema } from '../../platform/validation/schemas.js';
+import { DUE_ORDERS_VIEW } from '../../pos/application/accounts-read-contract.js';
 import {
   ACCOUNT_CSV_COLUMNS, accountCells, accountInputSchema, accountListQuerySchema, accountPatchSchema, checkBalanced, decisionSchema, ENTRY_CSV_COLUMNS,
   ENTRY_FILE_LIMIT, entryCells, entryExportQuerySchema, entryInputSchema, entryListQuerySchema, LEDGER_CSV_COLUMNS, ledgerCells, ledgerQuerySchema,
@@ -157,7 +158,11 @@ export class AccountsService {
     const auth = requirePermission(context, LOCK);
     const preview = found(await this.repository.closePreview(idOf(id, monthNotFound), auth), monthNotFound);
     const needsOwner = preview.uncounted.length > 0;
-    return { ...preview, needs_owner: needsOwner, can_lock: this.posting !== null && preview.blocked_by.length === 0 && (!needsOwner || hasPermission(auth, REOPEN)) };
+    const { due_orders: due } = preview;
+    return {
+      ...preview, needs_owner: needsOwner, can_lock: this.posting !== null && preview.blocked_by.length === 0 && (!needsOwner || hasPermission(auth, REOPEN)),
+      due_orders: DUE_ORDERS_VIEW.every(code => hasPermission(auth, code)) ? due : { ...due, rows: due.rows.map(order => ({ ...order, customer_name: null, customer_phone: null })) },
+    };
   }
 
   /** Mahir 10.4b (PKQ-256): is the tax on purchases claimed back? */

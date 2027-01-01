@@ -14,7 +14,7 @@ import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { paisa } from '../../platform/text/money.js';
 import { fieldOf, isUniqueViolation } from '../../platform/pg-errors.js';
 import { readStockValueAt } from '../../inventory/application/accounts-read-contract.js';
-import { readLinkSources } from '../../pos/application/accounts-read-contract.js';
+import { readDueOrdersUpTo, readLinkSources } from '../../pos/application/accounts-read-contract.js';
 import type { AccountsRepository, CheckNames, EntryPageQuery, EntryRetry, EntryScope, ServableEntryFile, ToSortPageQuery } from '../application/accounts-repository.js';
 import { CHART_SEED, type SystemKey } from '../domain/chart.js';
 import {
@@ -432,7 +432,8 @@ export class PgAccountsRepository implements AccountsRepository {
       const state = await monthState(client, auth.branchId, monthId);
       if (!state) return null;
       const { of_books: ofBooks, ...month } = state;
-      return { ...month, ...(ofBooks ? await monthFigures(client, auth.branchId, monthId) : { figures: null, uncounted: [], unvalued: [] }) };
+      const figures = ofBooks ? await monthFigures(client, auth.branchId, monthId) : { figures: null, uncounted: [], unvalued: [] };
+      return { ...month, ...figures, due_orders: await readDueOrdersUpTo(client, auth.branchId, month.end_date) };
     });
   }
 

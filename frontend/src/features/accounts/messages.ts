@@ -22,6 +22,9 @@ export const ACCOUNTS_PATHS = {
 /** The day report behind an automatic entry (Mahir 10.3). */
 export const dayReportPath = (dayId: string) => `/pos/reports/day?day=${encodeURIComponent(dayId)}`;
 
+/** The Counter, opened on its list of Due orders. */
+export const DUE_ORDERS_PATH = '/pos?view=due';
+
 /** Why a business day has no entry yet (Mahir 10.3 contract 2.4). */
 export const PENDING_LABELS: Record<PendingReason, string> = {
   DAY_OPEN: 'Din band hoga to khud likha jayega',

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useHeaderSlot } from '../../../app/shell/Header';
 import { isNewer } from '../../../lib/live';
 import { setNavBadge } from '../../../lib/nav-badges';
@@ -1085,7 +1085,11 @@ function PosScreen() {
   // --- Board, detail, hand-over --------------------------------------------------------
   // Mahir 2 Part A: Done orders replaces Order history; + Dine-in and Delivery lists.
   // Mahir 2 Part B: + Due orders (customer.view + pos.order.view) and Dispatcher (pos.rider.view).
-  const [view, setView] = useState<'SELL' | 'ORDERS' | 'DONE' | 'DUE' | 'DINE_IN' | 'DELIVERY' | 'DISPATCHER' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
+  const [params] = useSearchParams();
+  const [view, setView] = useState<'SELL' | 'ORDERS' | 'DONE' | 'DUE' | 'DINE_IN' | 'DELIVERY' | 'DISPATCHER' | 'RIDERS'>(
+    // `/pos?view=due` (the link of the month close) opens Due orders; read once, for whoever has that tab.
+    () => (canViewCustomers && params.get('view') === 'due' ? 'DUE' : canSell ? 'SELL' : 'ORDERS'),
+  );
   // POS-4: the hand-over dialog (14.3) and the receive dialog (14.5).
   const [handoverFor, setHandoverFor] = useState<PosOrderRow | PosOrder | null>(null);
   /** Credit collections taken on Due orders: the drawer figure is read again. */

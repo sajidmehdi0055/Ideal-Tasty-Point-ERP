@@ -153,6 +153,27 @@ describe('the checks (contract 7)', () => {
     expect(build(f, { customers: false, riders: true }).days[1]!.customers!.differing.map(x => x.name)).toEqual([null, null]);
   });
 
+  it('Due orders (PKQ-266): one total at the end of the date, on its last day; a difference counts; null while a day waits; its own CSV cell', () => {
+    const due = (ledger: string, source: string | null) => {
+      const f = figures();
+      f.movements.push({ key: 'DUE_ORDERS', date: null, party_id: null, amount: '330.00' }, { key: 'DUE_ORDERS', date: '2027-01-01', party_id: null, amount: ledger }, { key: 'DUE_ORDERS', date: '2027-01-02', party_id: null, amount: '77.00' });
+      if (source !== null) f.balances.push({ date: '2027-01-01', part: 'DUE_ORDERS', party_id: null, party_name: null, amount: source });
+      return f;
+    };
+    expect(build(figures()).days.map(day => day.due_orders)).toEqual([null, { ledger: '0.00', source: '0.00', difference: '0.00' }]);
+    const equal = build(due('660.00', '990.00'));
+    expect(equal).toMatchObject({ differences: 0, all_equal: true, days: [{ due_orders: null }, { due_orders: { ledger: '990.00', source: '990.00', difference: '0.00' } }] });
+    const lost = build(due('330.00', '990.00'));
+    expect(lost).toMatchObject({ differences: 1, all_equal: false, days: [{ due_orders: null }, { due_orders: { ledger: '660.00', source: '990.00', difference: '-330.00' } }] });
+    // No Due order left and the account still holds money.
+    expect(build(due('0.00', null)).days[1]!.due_orders).toEqual({ ledger: '330.00', source: '0.00', difference: '330.00' });
+    const waits = build({ ...due('330.00', '990.00'), pending: [{ ...waiting(1), day_id: uuid(2), business_date: '2027-01-01' }] });
+    expect(waits).toMatchObject({ differences: 0, days: [{ due_orders: null }, { due_orders: null }] });
+    const column = CHECKS_CSV_COLUMNS.indexOf('Due orders');
+    expect(CHECKS_CSV_COLUMNS[column - 1]).toBe('Customers');
+    expect(lost.days.map(day => csvRow(checkCells(day)).split(',')[column])).toEqual(['', '-330.00']);
+  });
+
   it('a day without its entry: not compared, its reason shown, no balance from its date on; an open day alone is no fault', () => {
     const late = { ...waiting(1), day_id: uuid(2), business_date: '2027-01-01' };
     const checks = build(figures({ pending: [late] }));
@@ -167,8 +188,8 @@ describe('the checks (contract 7)', () => {
     f.days.push({ day_id: uuid(3), business_date: '2027-01-03', closed_at: '2027-01-03T20:00:00.000Z', entry: null });
     f.movements.push({ key: 'CUSTOMERS', date: '2027-01-01', party_id: uuid(7), amount: '5.00' }, { key: 'CUSTOMERS', date: '2027-01-01', party_id: uuid(6), amount: '-5.00' });
     const rows = build(f).days.map(day => csvRow(checkCells(day)));
-    expect(rows).toEqual(['2027-01-01,2027-01-02 00:00:00,AE-000001,POSTED,0.00,,0.00,0.00,0.00,0.00,,,,,50.00',
-      '2027-01-01,2027-01-02 01:00:00,AE-000002,POSTED,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,2,0.00', '2027-01-03,2027-01-04 01:00:00,,MONTH_LOCKED,,,,,,,,,,,']);
+    expect(rows).toEqual(['2027-01-01,2027-01-02 00:00:00,AE-000001,POSTED,0.00,,0.00,0.00,0.00,0.00,,,,,,50.00',
+      '2027-01-01,2027-01-02 01:00:00,AE-000002,POSTED,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,2,0.00', '2027-01-03,2027-01-04 01:00:00,,MONTH_LOCKED,,,,,,,,,,,,']);
     expect(rows.every(row => row.split(',').length === CHECKS_CSV_COLUMNS.length)).toBe(true);
   });
 

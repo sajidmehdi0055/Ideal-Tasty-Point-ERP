@@ -8,9 +8,9 @@ import { useRequestKeys } from '../../lib/use-request-keys';
 import { useAnswer } from '../purchasing/supplier-ledger/hooks';
 import { shortDay } from '../purchasing/supplier-ledger/messages';
 import { getClosePreview, lockMonth } from './api';
-import { ACCOUNTS_PATHS, andList, balanceText, describeAccountsError, eventName, figure, isStale, monthName, PENDING_LABELS } from './messages';
-import { Notice } from './parts';
-import type { ClosePreview, FoodFigures, Month, MonthBlocker, UncountedPlace, UnvaluedItem } from './types';
+import { ACCOUNTS_PATHS, andList, balanceText, describeAccountsError, DUE_ORDERS_PATH, eventName, figure, isStale, monthName, PENDING_LABELS } from './messages';
+import { Hidden, Notice } from './parts';
+import type { ClosePreview, DueOrdersLeft, FoodFigures, Month, MonthBlocker, UncountedPlace, UnvaluedItem } from './types';
 
 /** Refusals after which the figures and the places are read again; TRY_AGAIN and a copy of the server change nothing on screen. */
 const READ_AGAIN: readonly string[] = ['MONTH_COUNT_MISSING', 'MONTH_HAS_UNPOSTED', 'MONTH_HAS_WAITING', 'EARLIER_MONTH_OPEN', 'MONTH_NOT_OVER', 'YEAR_CLOSED'];
@@ -118,6 +118,68 @@ function UnvaluedTable({ items }: { items: readonly UnvaluedItem[] }) {
   );
 }
 
+/**
+ * PKQ-265 (docs/engineering/month-close-due-orders-contract.md 5; picture MonthDue): a warning with nothing to tick. About ten
+ * orders are seen at once; the rest scroll between the headings and the total.
+ */
+function DueOrdersSection({ due, blocked }: { due: DueOrdersLeft; blocked: boolean }) {
+  const can = useCan();
+  const seesOrders = can('customer.view') && can('pos.order.view');
+  const heading = `${due.count} Due ${due.count === 1 ? 'order' : 'orders'} ke paise abhi baqi hain: Rs ${balanceText(due.total)}`;
+  return (
+    <section aria-labelledby="month-due" className="flex flex-col gap-3 rounded-card border border-warning-700 pb-3.5">
+      <h3 id="month-due" className="px-4 pt-3.5 text-[15px] font-bold text-warning-700">
+        {heading}
+      </h3>
+      <div>
+        <div tabIndex={0} role="region" aria-label="Due orders, list" className="max-h-[490px] overflow-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus">
+          <table aria-labelledby="month-due" className="w-full min-w-[680px] text-left text-sm">
+            <TableHead>
+              <tr>
+                <TableHeaderCell>Order ka din</TableHeaderCell>
+                <TableHeaderCell>Order</TableHeaderCell>
+                <TableHeaderCell>Naam</TableHeaderCell>
+                <TableHeaderCell>Phone</TableHeaderCell>
+                <TableHeaderCell>Due mein kis ne dala</TableHeaderCell>
+                <TableHeaderCell className="text-right">Baqi Rs</TableHeaderCell>
+              </tr>
+            </TableHead>
+            <TableBody>
+              {due.rows.map(order => (
+                <TableRow key={order.order_id}>
+                  <th scope="row" className="whitespace-nowrap px-4 py-2.5 text-left text-sm font-semibold text-ink">
+                    {shortDay(order.business_date)}
+                  </th>
+                  <TableCell className="py-2.5!">#{order.order_number}</TableCell>
+                  <TableCell className="py-2.5!">{order.customer_name}</TableCell>
+                  <TableCell className="whitespace-nowrap py-2.5!">{order.customer_phone}</TableCell>
+                  <TableCell className="py-2.5!">{order.due_by_name}</TableCell>
+                  <TableCell className={`${num} py-2.5!`}>{balanceText(order.due)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+            <tfoot className="sticky bottom-0 bg-canvas-sunken font-bold text-ink shadow-[0_-1px_0_var(--color-line-strong)]">
+              <tr>
+                <th scope="row" colSpan={5} className="px-4 py-3 text-left text-sm">
+                  Kul
+                </th>
+                <TableCell className={num}>{balanceText(due.total)}</TableCell>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        {seesOrders ? null : <Hidden who="Customers" />}
+      </div>
+      <p className="px-4">{blocked ? '' : 'Mahina phir bhi band ho sakta hai. '}Yeh orders Due mein hi rahenge. Jab paisa aayega to usi mahine ke hisaab mein lagega jis mein aaya.</p>
+      {seesOrders ? (
+        <Link to={DUE_ORDERS_PATH} className="self-start px-4 font-semibold text-info-700 underline underline-offset-2">
+          Due orders kholein
+        </Link>
+      ) : null}
+    </section>
+  );
+}
+
 const placesHeading = (places: readonly UncountedPlace[]) => `${places.length} jagah ki ginti poori nahi`;
 
 /** What keeps the month open, in words (`blocked_by`), with the way to it where there is one. */
@@ -178,6 +240,7 @@ export function MonthCloseDialog({ month, onClose, onLocked, onStale }: { month:
 
   const places = preview?.uncounted.map(place => place.location_id) ?? [];
   const placesKey = [...places].sort().join(',');
+  const showsDue = preview?.status === 'OPEN' && preview.due_orders.count > 0;
   const accepted = placesKey !== '' && acceptedFor === placesKey;
 
   async function lock() {
@@ -258,6 +321,7 @@ export function MonthCloseDialog({ month, onClose, onLocked, onStale }: { month:
           </section>
         ) : null}
         <UnvaluedTable items={preview.unvalued} />
+        {showsDue ? <DueOrdersSection due={preview.due_orders} blocked={refusal !== null} /> : null}
         <p>Band hone ke baad is mahine mein entry nahi hogi. Owner chahe to wajah likh kar dobara khol sakta hai.</p>
       </>
     );
@@ -266,7 +330,7 @@ export function MonthCloseDialog({ month, onClose, onLocked, onStale }: { month:
   return (
     <Modal
       open
-      size="medium"
+      size={showsDue ? 'wide' : 'medium'}
       title={`${name} band karein`}
       onClose={onClose}
       dismissible={!submitting}

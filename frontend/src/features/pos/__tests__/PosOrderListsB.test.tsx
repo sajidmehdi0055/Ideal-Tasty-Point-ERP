@@ -73,6 +73,28 @@ describe('Counter tabs by permission (Part B)', () => {
     expect(await screen.findByTestId('dispatch-order-h1')).toBeInTheDocument();
   });
 
+  it('/pos?view=due (the link of the month close) opens Due orders; without the right, or with anything else, the Counter as before', async () => {
+    const at = (route: string, permissions: PermissionCode[] = CASHIER) => {
+      stubApi(payRoutes({ 'GET /api/pos/shifts/current': () => json({ shift: null }), ...dueRoutes() }, payStart({ riders: [IMRAN] })));
+      return renderWithAuth(<PosPage />, { role: 'CASHIER', route, permissions });
+    };
+    const due = at('/pos?view=due');
+    expect(await screen.findByRole('tab', { name: 'Due orders' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByTestId('tile-a1')).not.toBeInTheDocument();
+    customerWise();
+    expect(await screen.findByTestId('due-row-cu1')).toBeInTheDocument();
+    // Read once: the other tabs work as always.
+    await userEvent.click(screen.getByRole('tab', { name: 'New order' }));
+    expect(await screen.findByTestId('tile-a1')).toBeInTheDocument();
+    due.unmount();
+    for (const [route, permissions] of [['/pos?view=due', without('customer.view', 'pos.payment.credit', 'customer.credit.collect')], ['/pos?view=riders', CASHIER], ['/pos', CASHIER]] as const) {
+      const shown = at(route, [...permissions]);
+      expect(await screen.findByTestId('tile-a1')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'New order' })).toHaveAttribute('aria-selected', 'true');
+      shown.unmount();
+    }
+  });
+
   it('no Due orders without customer.view', async () => {
     const shown = await tabs(without('customer.view', 'pos.payment.credit', 'customer.credit.collect'));
     expect(shown).not.toContain('Due orders');

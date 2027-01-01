@@ -11,6 +11,7 @@ export const CHECK_COLUMNS = [
   { id: 'methods', label: 'Payment' },
   { id: 'riders', label: 'Riders' },
   { id: 'customers', label: 'Customers' },
+  { id: 'due_orders', label: 'Due orders' },
   { id: 'suppliers', label: 'Suppliers' },
   { id: 'stock', label: 'Stock' },
 ] as const;
@@ -68,7 +69,8 @@ export function cellOf({ day, suppliers, stock }: CheckRow, column: CheckColumn)
   if (!day) return null;
   switch (column) {
     case 'sales':
-    case 'counter_cash': {
+    case 'counter_cash':
+    case 'due_orders': {
       const value = day[column];
       return value && { gaps: differs(value) ? [value.difference] : [] };
     }
@@ -91,12 +93,12 @@ export function cellText(gaps: readonly string[]): string {
   return gaps[0] ? `Farq ${amountText(gaps[0])}` : 'Naam ka farq';
 }
 
-/* ---------- differences that go on (balances of the counters, riders, customers and suppliers) ---------- */
+/* ---------- differences that go on (balances of the counters, riders, customers, Due orders and suppliers) ---------- */
 
 /**
  * These compare a balance at the end of a day, so one mistake shows again on every later day. One name with one unchanged
  * difference is one difference, from the day it began; another name or another amount is a new one.
- * The counters' cash is one total.
+ * The counters' cash and the Due orders are one total each.
  */
 type NamedGap = Pick<NamedDifference, 'id' | 'difference'>;
 const partiesOf = (part: PartyCheck | null | undefined): NamedGap[] | null => part?.differing ?? null;
@@ -106,6 +108,7 @@ const RUNNING = [
   { column: 'riders', of: (row: CheckRow) => partiesOf(row.day?.rider_cash) },
   { column: 'riders', of: (row: CheckRow) => partiesOf(row.day?.rider_debt) },
   { column: 'customers', of: (row: CheckRow) => partiesOf(row.day?.customers) },
+  { column: 'due_orders', of: (row: CheckRow) => totalOf(row.day?.due_orders) },
   { column: 'suppliers', of: (row: CheckRow) => partiesOf(row.suppliers) },
 ] as const satisfies readonly { column: CheckColumn; of: (row: CheckRow) => NamedGap[] | null }[];
 

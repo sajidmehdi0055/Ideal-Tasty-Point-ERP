@@ -154,6 +154,8 @@ export interface CheckedDay {
   rider_cash: PartyCheck | null;
   rider_debt: PartyCheck | null;
   customers: PartyCheck | null;
+  /** PKQ-266: what is still to come from Due orders; a total, as the account's lines name no order. */
+  due_orders: Compared | null;
 }
 /** What the counter's days are compared with; the whole answer adds purchase and stock (stock-entries.ts). */
 export interface CounterChecks {
@@ -176,18 +178,18 @@ export interface CounterChecks {
 
 /** Differences only (ledger − source). `Names that differ`: riders and customers, as two of them can cancel out in their column. */
 export const CHECKS_CSV_COLUMNS = ['Date', 'Closed at', 'Entry', 'State', 'Sales', 'Counter cash', 'Paid in cash', 'Paid by card', 'Paid online or bank', 'Paid on credit',
-  'Rider cash', 'Rider debt', 'Customers', 'Names that differ', 'Cancelled later'] as const;
+  'Rider cash', 'Rider debt', 'Customers', 'Due orders', 'Names that differ', 'Cancelled later'] as const;
 /** One day per row; empty: not compared. */
 export const checkCells = (day: CheckedDay): Cell[] => {
   const parties = [day.rider_cash, day.rider_debt, day.customers];
   const names = parties.every(x => x === null) ? null : parties.reduce((sum, x) => sum + (x?.differing.length ?? 0), 0);
   return [
     text(day.business_date), text(day.closed_at && karachiDateTime(day.closed_at)), text(day.entry?.number), text(day.state), num(day.sales?.difference), num(day.counter_cash?.difference),
-    ...CHECK_KINDS.map(kind => num(day.methods?.find(x => x.kind === kind)?.difference)), ...parties.map(x => num(x?.difference)), num(names), num(day.sales?.cancelled_later),
+    ...CHECK_KINDS.map(kind => num(day.methods?.find(x => x.kind === kind)?.difference)), ...parties.map(x => num(x?.difference)), num(day.due_orders?.difference), num(names), num(day.sales?.cancelled_later),
   ];
 };
 
-export type BalanceKey = 'COUNTER_CASH' | 'RIDER_CASH' | 'RIDER_DEBT' | 'CUSTOMERS';
+export type BalanceKey = 'COUNTER_CASH' | 'RIDER_CASH' | 'RIDER_DEBT' | 'CUSTOMERS' | 'DUE_ORDERS';
 export interface CheckFigures {
   days: { day_id: string; business_date: string; closed_at: string | null; entry: { id: string; series: string; number: string } | null }[];
   pending: PendingDay[];
@@ -197,8 +199,8 @@ export interface CheckFigures {
   movements: { key: BalanceKey; date: string | null; party_id: string | null; amount: string }[];
   /** The day report's money per day id. */
   reports: ReadonlyMap<string, { sales_total: string; methods: { kind: string; amount: string }[] }>;
-  /** pos_accounts_opening_read at the end of each date. */
-  balances: { date: string; part: 'COUNTER_CASH' | 'CUSTOMER' | 'RIDER_CASH' | 'RIDER_DEBT'; party_id: string; party_name: string; amount: string }[];
+  /** pos_accounts_opening_read at the end of each date; DUE_ORDERS is one sum without a party. */
+  balances: { date: string; part: 'COUNTER_CASH' | 'CUSTOMER' | 'RIDER_CASH' | 'RIDER_DEBT' | 'DUE_ORDERS'; party_id: string | null; party_name: string | null; amount: string }[];
   names: ReadonlyMap<string, string>;
   to_sort: { account: ToSortAccount; ledger: string; listed: string }[];
   totals: { debit: string; credit: string };
@@ -228,7 +230,7 @@ export function buildChecks(month: string, startDate: string | null, checkedAt: 
     for (const x of f.movements) if (x.key === key && (x.date === null || x.date <= date)) of(x.party_id!).ledger += signedPaisa(x.amount);
     for (const x of f.balances) {
       if (x.part !== part || x.date !== date) continue;
-      const row = of(x.party_id);
+      const row = of(x.party_id!);
       row.source += signedPaisa(x.amount);
       row.name = x.party_name;
     }
@@ -236,17 +238,18 @@ export function buildChecks(month: string, startDate: string | null, checkedAt: 
     const differing = rows.filter(x => x.ledger !== x.source).map(x => ({ id: x.id, name: x.name, ...compared(x.ledger, x.source) }));
     return { ...compared(rows.reduce((sum, x) => sum + x.ledger, 0n), rows.reduce((sum, x) => sum + x.source, 0n)), equal: differing.length === 0, differing };
   };
+  const whole = (date: string, key: 'COUNTER_CASH' | 'DUE_ORDERS') => compared(
+    total(f.movements.filter(x => x.key === key && (x.date === null || x.date <= date)).map(x => x.amount)), total(f.balances.filter(x => x.part === key && x.date === date).map(x => x.amount)));
   const counterCash = (date: string) => {
-    const counters = f.balances.filter(x => x.date === date && x.part === 'COUNTER_CASH').map(x => ({ id: x.party_id, name: x.party_name, counted: money(signedPaisa(x.amount)) }));
-    const ledger = total(f.movements.filter(x => x.key === 'COUNTER_CASH' && (x.date === null || x.date <= date)).map(x => x.amount));
-    return { ...compared(ledger, total(counters.map(x => x.counted))), counters };
+    const counters = f.balances.filter(x => x.date === date && x.part === 'COUNTER_CASH').map(x => ({ id: x.party_id!, name: x.party_name!, counted: money(signedPaisa(x.amount)) }));
+    return { ...whole(date, 'COUNTER_CASH'), counters };
   };
 
   const days = f.days.map((day): CheckedDay => {
     const reason = reasons.get(day.day_id);
     const entry = day.entry && { id: day.entry.id, number: formatEntryNumber(day.entry.series, day.entry.number) };
     const head = { day_id: day.day_id, business_date: day.business_date, closed_at: day.closed_at, state: reason ?? (entry ? 'POSTED' as const : 'NOTHING_TO_POST' as const), entry };
-    if (reason !== undefined) return { ...head, sales: null, methods: null, counter_cash: null, rider_cash: null, rider_debt: null, customers: null };
+    if (reason !== undefined) return { ...head, sales: null, methods: null, counter_cash: null, rider_cash: null, rider_debt: null, customers: null, due_orders: null };
     const own = f.rules.filter(x => x.day_id === day.day_id);
     const sum = (rules: readonly string[], side: string) => total(own.filter(x => rules.includes(x.rule) && x.side === side).map(x => x.amount));
     const report = f.reports.get(day.day_id)!;
@@ -263,12 +266,13 @@ export function buildChecks(month: string, startDate: string | null, checkedAt: 
       rider_cash: balances ? parties(day.business_date, 'RIDER_CASH', 'RIDER_CASH', may.riders) : null,
       rider_debt: balances ? parties(day.business_date, 'RIDER_DEBT', 'RIDER_DEBT', may.riders) : null,
       customers: balances ? parties(day.business_date, 'CUSTOMERS', 'CUSTOMER', may.customers) : null,
+      due_orders: balances ? whole(day.business_date, 'DUE_ORDERS') : null,
     };
   });
 
   const toSort = f.to_sort.map(x => ({ account: x.account, ...compared(signedPaisa(x.ledger), signedPaisa(x.listed)) }));
   const bothSides = compared(signedPaisa(f.totals.debit), signedPaisa(f.totals.credit));
-  const plain = [...days.flatMap(day => [day.sales, day.counter_cash, ...(day.methods ?? [])]), ...toSort, bothSides];
+  const plain = [...days.flatMap(day => [day.sales, day.counter_cash, day.due_orders, ...(day.methods ?? [])]), ...toSort, bothSides];
   const differences = plain.filter(x => x !== null && x.difference !== '0.00').length
     + days.flatMap(day => [day.rider_cash, day.rider_debt, day.customers]).filter(x => x !== null && !x.equal).length;
   return {
