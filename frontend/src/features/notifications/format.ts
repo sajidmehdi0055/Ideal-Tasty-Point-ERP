@@ -27,6 +27,8 @@ const OUTCOME_LABELS: Record<ResolutionOutcome, string> = {
   WITHDRAWN: 'Withdrawn',
   STALE: 'Closed: the order changed',
   WRITTEN_OFF: 'Written off',
+  DUE: 'Put in Due',
+  RETURNED: 'Rider back',
 };
 
 /** "Approved by Ali · 10:42" (design 4.3); "Received at POS 2 by Ali · 15:05" when the resolve names a counter (POS-4 9.1). */

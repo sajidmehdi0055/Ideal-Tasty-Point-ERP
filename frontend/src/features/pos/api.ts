@@ -855,6 +855,10 @@ export function updateRider(riderId: string, body: RiderPatch): Promise<RiderRow
 export function handOverToRider(riderId: string, body: HandoverBody, idempotencyKey: string): Promise<HandoverResult> {
   return apiClient.post<HandoverResult>(`/api/pos/riders/${id(riderId)}/handovers`, body, withKey(idempotencyKey));
 }
+/** UI Counter 8 "Rider wapas": his return, without money; `handoverIds` = the orders the window showed. */
+export async function returnRider(riderId: string, handoverIds: readonly string[]): Promise<RiderRow> {
+  return (await apiClient.post<{ rider: RiderRow }>(`/api/pos/riders/${id(riderId)}/return`, { handover_ids: handoverIds })).rider;
+}
 export function receiveFromRider(riderId: string, body: ReceiveBody, idempotencyKey: string): Promise<ReceiveResult> {
   return apiClient.post<ReceiveResult>(`/api/pos/riders/${id(riderId)}/receipts`, body, withKey(idempotencyKey));
 }

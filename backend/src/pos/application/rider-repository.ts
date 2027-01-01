@@ -43,6 +43,8 @@ export interface PosRiderRepository {
   receipt(id: string, auth: AuthContext): Promise<RiderReceipt>;
   /* Mahir parity 2.8 (mahir-2-order-lists-contract.md 5, owner answer 4): "Delivered" and the Dispatcher read. */
   markDelivered(handoverId: string, retry: RetryKey, auth: AuthContext): Promise<DeliveredResult>;
+  /* UI Counter 8: the rider's return without his money. */
+  returnRider(riderId: string, handoverIds: readonly string[], auth: AuthContext): Promise<RiderRow>;
   dispatcher(query: DispatcherQuery, auth: AuthContext): Promise<Dispatcher>;
   /* Mahir parity 9.3 (mahir-9.3-rider-hub-contract.md 3): the rider hub's reads. */
   riderPerformance(query: RiderHubQuery, auth: AuthContext): Promise<RiderPerformanceReport>;

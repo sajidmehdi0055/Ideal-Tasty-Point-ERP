@@ -35,7 +35,10 @@ export interface Rider { id: string; name: string; phone: string; note: string |
 /** The POS_RIDER live row (11.2) and the outstanding list row. */
 export interface RiderRow extends Rider {
   out_orders: number; orders_due: Money; change_out: Money; outstanding: Money;
+  /** `next_due_at`: of the orders he is away with (UI Counter 8), so he is never late once back. */
   oldest_handed_at: string | null; next_due_at: string | null;
+  /** UI Counter 8: his OUT orders without a return and since when; `returned_at`: his last return while he still has OUT orders and is not away. */
+  away_orders: number; away_since: string | null; returned_at: string | null;
   /** POS-5 (PKQ-70): owes from write-offs ("0.00" when none); not in the POS_RIDER live row (10.3: unchanged shape). */
   debt: Money;
   live_version: string;
@@ -57,6 +60,8 @@ export interface RiderHandover {
   receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
   /** Mahir parity 2.8 (owner answer 4): when the rider delivered the order and who marked it; null until then. Changes no money. */
   delivered_at: string | null; delivered_by_name: string | null;
+  /** UI Counter 8: when the rider came back with it still unpaid ("Rider wapas") and who wrote it; null: then `settled_at` is his return. */
+  returned_at: string | null; returned_by_name: string | null;
 }
 /** Review MINOR-3: no customer phone or address (409 bodies, day-close blockers, history, PosOrder.rider_handover). */
 export type RiderHandoverBrief = Omit<RiderHandover, 'customer_phone' | 'delivery_address'>;
@@ -112,9 +117,9 @@ export interface RidersCarried { handovers: number; orders_due: Money; change_sl
 /**
  * One hand-over on the Dispatcher. Times are ISO strings; minutes are whole minutes (rounded down). The customer's
  * name, phone and address are null for a caller without `customer.view`.
- * - `late_minutes`: OUT: minutes past `due_at` now (0 when not late); SETTLED: minutes past `due_at` at the receipt;
- *   CANCELLED / WRITTEN_OFF: null.
- * - `round_trip_minutes`: SETTLED: rider out (`handed_at`) to rider back (`back_at`, his receipt); else null.
+ * - `back_at`: his written return (UI Counter 8), else his receipt.
+ * - `late_minutes`: back: minutes past `due_at` at `back_at` (0 when not late); OUT and not back: minutes past it now; else null.
+ * - `round_trip_minutes`: rider out (`handed_at`) to rider back (`back_at`); null until then.
  * - `delivery_minutes`: `handed_at` to `delivered_at`; null until Delivered.
  * - `amount`: what the order is worth to the rider: the hand-over's amount to collect, or (paid before) the bill total.
  * - `to_collect`: cash the rider still brings for it (OUT, not paid before), else "0.00".
@@ -133,8 +138,8 @@ export interface DispatcherOrder {
 }
 
 /**
- * One rider on the Dispatcher: state LATE (an OUT hand-over past its due time), OUT (out, none late) or BACK (none
- * out); `trips`: his rider slips of the day; `avg_round_trip_minutes`: the average out-to-back of his hand-overs of
+ * One rider on the Dispatcher: state LATE (an OUT hand-over without a return past its due time), OUT (none late) or BACK (none
+ * out without a return; he may still owe); `trips`: his rider slips of the day; `avg_round_trip_minutes`: the average out-to-back of his hand-overs of
  * the day received so far (null: none); money with him: the existing outstanding (RiderRow: orders due + change out).
  */
 export interface DispatcherRider {

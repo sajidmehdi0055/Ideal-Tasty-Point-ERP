@@ -196,6 +196,7 @@ const INACTIVE: Record<string, string> = {
   COUNTER_INACTIVE: 'This POS counter was switched off. Choose another counter for this device.',
   TABLE_INACTIVE: 'This table was switched off. Choose another table.',
   DELIVERY_AREA_INACTIVE: 'This delivery area was switched off. Choose another area.',
+  RIDER_OUT_CHANGED: 'Rider is beech naya order le kar nikla hai. List dobara parhi gayi: phir se dekh kar dabayein.',
   RIDER_INACTIVE: 'This rider is switched off. Choose another rider (he can still pay what he owes).',
   // Mahir 1.2 (contract 3).
   CUSTOMER_INACTIVE: 'This customer is switched off. Choose another customer, or switch this one on under Customers.',

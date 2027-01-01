@@ -281,7 +281,7 @@ export function ReceiveDialog({
     else submit();
   }
 
-  const late = (handover: RiderHandover) => isLate(handover.due_at, offsetMs);
+  const late = (handover: RiderHandover) => handover.returned_at === null && isLate(handover.due_at, offsetMs);
   let content;
   if (result) {
     content = (

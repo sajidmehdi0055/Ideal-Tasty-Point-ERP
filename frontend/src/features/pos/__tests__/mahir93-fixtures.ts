@@ -52,7 +52,7 @@ export const dispatcher = (riders?: DispatcherRider[], more: Partial<Dispatcher>
 
 export const riderRows = (count = 5): RiderRow[] => Array.from({ length: count }, (_, i) => ({
   id: `r${i + 1}`, name: `Rider ${i + 1}`, phone: `0300 000002${i + 1}`, note: null, active: true, out_orders: 0, orders_due: '0.00', change_out: '0.00',
-  outstanding: '0.00', oldest_handed_at: null, next_due_at: null, live_version: '5', debt: '0.00',
+  outstanding: '0.00', oldest_handed_at: null, next_due_at: null, live_version: '5', debt: '0.00', away_orders: 0, away_since: null, returned_at: null,
 }));
 
 const waitingRow = (order_number: number, area: string, ready_at: string | null, more: Partial<HandoverCandidate> = {}): HandoverCandidate => ({

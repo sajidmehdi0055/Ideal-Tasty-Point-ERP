@@ -19,8 +19,8 @@ const notFound = () => new AppError(404, 'RIDER_HANDOVER_NOT_FOUND', 'Hand-over 
 
 /**
  * Mahir parity 2.8, "Delivered" (docs/engineering/mahir-2-order-lists-contract.md 5, owner answer 4): records when
- * the rider delivered one hand-over and who marked it. Only while the hand-over is OUT (not received, written off
- * or cancelled); once. Changes no money, no status, no bill: the rider still owes the same until his receipt.
+ * the rider delivered one hand-over and who marked it. Only while the hand-over is OUT and the rider not back (not received,
+ * written off or cancelled; UI Counter 8 R-7); once. Changes no money, no status, no bill: the rider still owes the same until his receipt.
  * Idempotency-Key per user and branch (stored on the hand-over). Lock order as the rider receipt (POS-4 2.4):
  * rider -> order -> hand-over. Audit ORDER / DELIVERED; the order's POS_ORDER and the rider's POS_RIDER live rows
  * are re-published (their fields are unchanged; the new live_version tells the screens to read again).
@@ -52,17 +52,17 @@ export async function markDelivered(pool: Pool, auth: AuthContext, handoverId: s
     markRecordLocked(client, 'POS_RIDER', head.rider_id);
     await client.query({ name: 'mahir28-lock-order', text: 'SELECT id FROM pos_order WHERE id = $1 FOR UPDATE', values: [head.order_id] });
     markRecordLocked(client, 'POS_ORDER', head.order_id);
-    const locked = (await client.query<{ status: string; delivered: boolean }>({
-      name: 'mahir28-lock-handover',
-      text: 'SELECT status, delivered_at IS NOT NULL AS delivered FROM pos_rider_handover WHERE id = $1 FOR UPDATE',
+    const locked = (await client.query<{ status: string; returned: boolean; delivered: boolean }>({
+      name: 'uic8-lock-handover',
+      text: 'SELECT status, returned_at IS NOT NULL AS returned, delivered_at IS NOT NULL AS delivered FROM pos_rider_handover WHERE id = $1 FOR UPDATE',
       values: [handoverId],
     })).rows[0]!;
     if (locked.delivered) {
       throw new AppError(409, 'HANDOVER_ALREADY_DELIVERED', 'This order was already marked delivered',
         { handover: brief((await readHandovers(client, [handoverId]))[0]!) });
     }
-    if (locked.status !== 'OUT') {
-      throw new AppError(409, 'HANDOVER_NOT_OUT', 'This order is no longer out with the rider (received, written off or cancelled)',
+    if (locked.status !== 'OUT' || locked.returned) {
+      throw new AppError(409, 'HANDOVER_NOT_OUT', 'This order is no longer out with the rider (back, received, written off or cancelled)',
         { handovers: (await readHandovers(client, [handoverId])).map(brief) });
     }
     // (3) the mark (the guard stamps delivered_at and refuses anything else).

@@ -66,7 +66,8 @@ describe('POS-4 request schemas (6.4, 6.4.1, 6.6, 6.7, 6.10)', () => {
 describe('POS_RIDER live row (11.2)', () => {
   const row = (extra: Partial<RiderRow> = {}): RiderRow => ({
     id: ID, name: 'Imran', phone: '0300 1112223', note: null, active: true, out_orders: 2, orders_due: '2100.00', change_out: '500.00',
-    outstanding: '2600.00', oldest_handed_at: '2026-12-12T08:45:00.123456Z', next_due_at: '2026-12-12T09:30:00.123456Z', debt: '0.00', live_version: '7', ...extra,
+    outstanding: '2600.00', oldest_handed_at: '2026-12-12T08:45:00.123456Z', next_due_at: '2026-12-12T09:30:00.123456Z',
+    away_orders: 2, away_since: '2026-12-12T08:45:00.123456Z', returned_at: null, debt: '0.00', live_version: '7', ...extra,
   });
   it('is the row without live_version; a note that would take it over 1 KB is left out (note_omitted); never more than 1 KB', () => {
     // POS-5 (pos-5-contract.md 10.3): the live row keeps its POS-4 shape (no debt).

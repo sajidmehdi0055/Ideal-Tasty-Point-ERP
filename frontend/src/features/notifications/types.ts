@@ -9,6 +9,8 @@ export type NotificationButton = 'APPROVE' | 'REJECT';
 
 export type ResolutionOutcome =
   | 'APPROVED' | 'REJECTED' | 'MIXED' | 'NOT_NEEDED' | 'SENT' | 'CLOSED' | 'CANCELLED' | 'RECEIVED' | 'SENT_BACK' | 'FINALISED' | 'SUPERSEDED'
+  // UI Counter 7 / 8: a "rider late" order put in Due, or its rider back.
+  | 'DUE' | 'RETURNED'
   // POS-5 (pos-5-contract 11): an approval request withdrawn or closed stale; a "rider late" written off.
   | 'WITHDRAWN' | 'STALE' | 'WRITTEN_OFF';
 

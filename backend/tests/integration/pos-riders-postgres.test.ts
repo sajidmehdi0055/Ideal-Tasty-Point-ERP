@@ -457,7 +457,8 @@ describe('hand-over (6.6, 7; R-60, PKQ-31, PKQ-09a; 15.2 rows 1, 5, 6, 8)', () =
 
   it('rider slip and outstanding reads (6.8): full shapes with the customer contact; GET /api/pos/rider-handovers brief (no phone or address)', async () => {
     const slip = (await h.ok('Cashier', 'GET', `/api/pos/rider-slips/${slip2.id}`)).json();
-    expect(slip).toEqual({ ...slip2 });
+    // UI Counter 8: the paid order went out with Imran after this slip, so that hand-over wrote his return from it.
+    expect(slip).toEqual({ ...slip2, handovers: slip2.handovers.map((x: Json) => ({ ...x, returned_at: expect.any(String), returned_by_name: 'Cashier Person' })) });
     const out = await outstanding(imran);
     expect(out.rider).toMatchObject({ out_orders: 3, orders_due: '2000.00', change_out: '1000.00', outstanding: '3000.00' });
     expect(out.handovers.map((x: Json) => x.order_id).sort()).toEqual([orderA.id, orderB.id, orderP.id].sort());

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
+import type { Pool } from 'pg';
 
 const execFileAsync = promisify(execFile);
 /** The CLI prints every migration's SQL: the whole set is over the 1 MiB default of execFile (Mahir 4.3). */
@@ -53,6 +54,20 @@ export async function runAuthoritativeMigrateDown(connectionString: string, sche
   });
 }
 
+const RIDER_RETURN = '202612310920_pos_rider_return';
+/** UI Counter 8: a second hand-over to a rider writes his return, so older slices' tests hold that data without meaning to; its Down refuses it. */
+async function forgetRiderReturns(pool: Pool): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL session_replication_role = replica');
+    await client.query('UPDATE pos_rider_handover SET returned_at = NULL, returned_by = NULL WHERE returned_by IS NOT NULL');
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+}
+
 /**
  * Rolls back, one at a time, every migration applied after `name`, so the
  * next `runAuthoritativeMigrateDown` targets `name` itself. Later migrations
@@ -66,6 +81,7 @@ export async function runAuthoritativeMigrateDownTo(connectionString: string, sc
     for (;;) {
       const latest = (await pool.query<{ name: string }>('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0];
       if (!latest || latest.name === name) return;
+      if (latest.name === RIDER_RETURN) await forgetRiderReturns(pool);
       await runAuthoritativeMigrateDown(connectionString, schema);
     }
   } finally {

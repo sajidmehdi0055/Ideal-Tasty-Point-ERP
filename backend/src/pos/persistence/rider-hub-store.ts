@@ -18,11 +18,11 @@ const WHERE_PERIOD = `h.branch_id = $1 AND d.branch_id = $1 AND d.business_date 
 
 export async function readRiderPerformance(db: Db, branchId: string, { from, to }: RiderHubQuery): Promise<RiderPerformanceReport> {
   const rows = (await db.query<RiderCounts>({
-    name: 'mahir93-performance',
+    name: 'uic8-performance',
     text: `SELECT h.rider_id, r.name, r.active, (count(*) FILTER (WHERE h.status = 'SETTLED'))::int AS settled,
-                  (count(*) FILTER (WHERE h.status = 'SETTLED' AND h.settled_at <= h.due_at))::int AS on_time,
+                  (count(*) FILTER (WHERE h.status = 'SETTLED' AND COALESCE(h.returned_at, h.settled_at) <= h.due_at))::int AS on_time,
                   (count(*) FILTER (WHERE h.status = 'CANCELLED'))::int AS returned,
-                  round(avg(extract(epoch FROM h.settled_at - sl.handed_at)) FILTER (WHERE h.status = 'SETTLED') / 60)::int AS avg_round_trip_minutes
+                  round(avg(extract(epoch FROM COALESCE(h.returned_at, h.settled_at) - sl.handed_at)) FILTER (WHERE h.status = 'SETTLED') / 60)::int AS avg_round_trip_minutes
            ${IN_PERIOD}
            WHERE ${WHERE_PERIOD} AND h.status IN ('SETTLED', 'CANCELLED')
            GROUP BY h.rider_id, r.name, r.active`,

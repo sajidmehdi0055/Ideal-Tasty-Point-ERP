@@ -1039,7 +1039,9 @@ export interface Rider { id: string; name: string; phone: string; note: string |
 /** The POS_RIDER live row (11.2) and the outstanding list row. */
 export interface RiderRow extends Rider {
   out_orders: number; orders_due: Money; change_out: Money; outstanding: Money; // outstanding = orders_due + change_out
-  oldest_handed_at: string | null; next_due_at: string | null; // late when next_due_at < now
+  oldest_handed_at: string | null; next_due_at: string | null; // of the orders he is away with; late when next_due_at < now
+  /** UI Counter 8: orders out without a written return, since when; `returned_at`: his return while he still owes for orders and is not away. */
+  away_orders: number; away_since: string | null; returned_at: string | null;
   live_version: string;
   /** POS-5 (pos-5-contract 6.2, PKQ-70): "Owes from write-off Rs …" ("0.00" when none). */
   debt: Money;
@@ -1060,6 +1062,8 @@ export interface RiderHandover {
   receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
   /** Mahir 2.8 (owner answer 4): when the rider delivered the order and who marked it; null until then. Changes no money. */
   delivered_at: string | null; delivered_by_name: string | null;
+  /** UI Counter 8: when he came back with it ("Rider wapas") and who wrote it; null: then `settled_at` is his return. */
+  returned_at: string | null; returned_by_name: string | null;
 }
 /** Review MINOR-3: the customer's phone and address appear only in RiderSlip, RiderOutstanding and customer_bills. */
 export type RiderHandoverBrief = Omit<RiderHandover, 'customer_phone' | 'delivery_address'>;
@@ -1475,7 +1479,7 @@ export interface DueAging { buckets: DueBucket[]; total: Money; count: number; s
 export type OrderHistoryKind =
   | 'ORDER_CREATED' | 'LINES_ADDED' | 'DISCOUNT_APPLIED' | 'DISCOUNT_REMOVED' | 'APPROVAL_REQUESTED' | 'APPROVAL_DECIDED' | 'CANCELLED' | 'CANCEL_SEEN'
   | 'SPARE_USED' | 'TICKET_READY' | 'ORDER_DONE' | 'DELIVERY_CHARGE_CHANGED' | 'UNPAID_BILL_PRINTED' | 'CREDIT_REQUESTED' | 'CREDIT_DECIDED' | 'PAID'
-  | 'RIDER_HANDOVER' | 'RIDER_DELIVERED' | 'RIDER_RECEIVED' | 'RIDER_WRITTEN_OFF' | 'RIDER_HANDOVER_CANCELLED' | 'DUE_MARKED' | 'DUE_REMOVED' | 'REFUNDED';
+  | 'RIDER_HANDOVER' | 'RIDER_DELIVERED' | 'RIDER_RETURNED' | 'RIDER_RECEIVED' | 'RIDER_WRITTEN_OFF' | 'RIDER_HANDOVER_CANCELLED' | 'DUE_MARKED' | 'DUE_REMOVED' | 'REFUNDED';
 export interface OrderHistoryEvent {
   at: string; kind: OrderHistoryKind; by_name: string | null; counter_name: string | null; department_name: string | null;
   details: Record<string, unknown>;

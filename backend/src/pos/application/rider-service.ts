@@ -5,7 +5,7 @@ import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempo
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import {
   activeQuerySchema, areaCreateSchema, areaPatchSchema, chargeChangeSchema, deliveryCorrectionSchema, dispatcherQuerySchema, handoverSchema, handoversQuerySchema,
-  plannedRiderSchema, receiptSchema, receiptsQuerySchema, riderCreateSchema, riderPatchSchema,
+  plannedRiderSchema, receiptSchema, receiptsQuerySchema, riderCreateSchema, riderPatchSchema, riderReturnSchema,
 } from '../domain/rider-schemas.js';
 import { performanceCsv, riderHubQuerySchema, type RiderPerformanceReport, type RiderReturnedReport } from '../domain/rider-hub.js';
 import type { DeliveryArea, Dispatcher, HandoverCandidate, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
@@ -154,6 +154,12 @@ export class RiderService {
     const handoverId = idOf(id, () => new AppError(404, 'RIDER_HANDOVER_NOT_FOUND', 'Hand-over not found'));
     emptyBodySchema.parse(body ?? {});
     return this.repository.markDelivered(handoverId, { key, hash: requestHash(`DELIVERED:${handoverId}`, body ?? {}) }, auth);
+  }
+
+  /** UI Counter 8, "Rider wapas": only when he came back (no money); by who may press "Delivered" (PKQ-379). */
+  returnRider(context: unknown, id: unknown, body: unknown): Promise<RiderRow> {
+    const auth = requirePermission(context, 'pos.delivery.handover');
+    return this.repository.returnRider(idOf(id, riderNotFound), riderReturnSchema.parse(body ?? {}).handover_ids, auth);
   }
 
   /**

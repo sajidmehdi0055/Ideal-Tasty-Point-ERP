@@ -17,8 +17,8 @@ import { useOrderPrints, useRiderSlipPrint } from './order-actions';
  * /api/pos/dispatcher, pos.rider.view), each with an order card per hand-over and its times (order, ready, out,
  * delivered, back, round trip, late minutes), and the delivery orders Ready and waiting for a rider (the existing
  * hand-over candidates). Buttons: Call (tel:), WhatsApp (wa.me, no message), Bill (the existing reprint, or the
- * rider slip while out unpaid), Delivered (pos.delivery.handover, OUT and not yet delivered), Wapas (the existing
- * receive dialog) and Rider out (the existing hand-over dialog). Live POS_RIDER / POS_ORDER rows re-read both lists
+ * rider slip while out unpaid), Delivered (pos.delivery.handover, out and not yet delivered), Paisay lo (the existing
+ * receive dialog), on the rider's head "Rider wapas" (UI Counter 8: his return, no money) and Rider out (the existing hand-over dialog). Live POS_RIDER / POS_ORDER rows re-read both lists
  * (debounced) — never a page reload (ADR-0021).
  */
 export const DISPATCHER_LIVE_DEBOUNCE_MS = 400;
@@ -71,6 +71,7 @@ export function Dispatcher({
   receiptText,
   onRiderOut,
   onRiderBack,
+  onReturn,
   riders = [],
 }: {
   /** Mahir 1.11 (F-6): the POS_RIDER rows, to name a waiting order's planned rider ("Rider tay: Asif"). */
@@ -89,6 +90,8 @@ export function Dispatcher({
   onRiderOut?: ((row: PosOrderRow) => void) | undefined;
   /** The receive dialog of a rider. */
   onRiderBack: (rider: { id: string; name: string }) => void;
+  /** `pos.delivery.handover`: the window "Rider wapas". */
+  onReturn?: ((rider: { id: string; name: string }) => void) | undefined;
 }) {
   const prints = useOrderPrints(print);
   const printRiderSlip = useRiderSlipPrint(print, receiptText);
@@ -155,6 +158,8 @@ export function Dispatcher({
     const whatsapp = whatsappHref(order.customer_phone);
     const paid = order.paid_before || order.status === 'SETTLED';
     const out = order.status === 'OUT';
+    // Paid before he left: nothing to collect, the receive dialog only ends his slip (the word of the Delivery list).
+    const takes = order.paid_before ? 'Rider enter' : 'Paisay lo';
     const late = out ? order.late : (order.late_minutes ?? 0) > 0;
     return (
       <OrderCard key={order.handover_id} late={late} testId={`dispatch-order-${order.handover_id}`} label={`${handle} · #${order.order_number}`}>
@@ -236,7 +241,7 @@ export function Dispatcher({
               Slip
             </Button>
           ) : null}
-          {canMarkDelivered && out && !order.delivered_at ? (
+          {canMarkDelivered && out && !order.delivered_at && !order.back_at ? (
             <Button
               size="xs"
               onClick={() => void deliver.mark(order.handover_id, handle)}
@@ -248,8 +253,8 @@ export function Dispatcher({
             </Button>
           ) : null}
           {out ? (
-            <Button size="xs" variant="secondary" onClick={() => onRiderBack({ id: rider.rider.id, name: rider.rider.name })} aria-label={`Wapas: ${handle}`}>
-              Wapas
+            <Button size="xs" variant="secondary" onClick={() => onRiderBack({ id: rider.rider.id, name: rider.rider.name })} aria-label={`${takes}: ${handle}`}>
+              {takes}
             </Button>
           ) : null}
         </div>
@@ -277,6 +282,11 @@ export function Dispatcher({
               <Badge tone={STATE[rider.state].tone} dot>
                 {STATE[rider.state].label}
               </Badge>
+              {onReturn && rider.state !== 'BACK' ? (
+                <Button size="xs" variant="secondary" onClick={() => onReturn({ id: rider.rider.id, name: rider.rider.name })} aria-label={`Rider wapas: ${rider.rider.name}`}>
+                  Rider wapas ✓
+                </Button>
+              ) : null}
               <span className="ml-auto text-[12.5px] text-ink-secondary" data-testid="dispatch-rider-figures">
                 Avg {minutes(rider.avg_round_trip_minutes)} · {rider.trips} trips · with him {formatRs(rider.outstanding)}
               </span>
@@ -329,7 +339,7 @@ export function Dispatcher({
         </div>
       </div>
       <p className="text-[12px] text-ink-muted" data-testid="dispatch-legend">
-        OT = order time · Ready = kitchen ready · Out = rider left · Delivered = marked delivered · Back = rider back (money received) · Round = out to back · Avg = the rider's average round
+        OT = order time · Ready = kitchen ready · Out = rider left · Delivered = marked delivered · Back = rider back · Round = out to back · Avg = the rider's average round
       </p>
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
         {body}

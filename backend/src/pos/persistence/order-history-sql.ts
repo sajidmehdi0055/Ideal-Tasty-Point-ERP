@@ -113,6 +113,9 @@ UNION ALL
 SELECT h.delivered_at, 'RIDER_DELIVERED', ${u('h.delivered_by')}, NULL, NULL, '{}'::jsonb, jsonb_build_object('rider_name', rd.name), 'RIDER'
 FROM pos_rider_handover h JOIN pos_rider rd ON rd.id = h.rider_id WHERE h.order_id = $1 AND h.delivered_at IS NOT NULL
 UNION ALL
+SELECT h.returned_at, 'RIDER_RETURNED', ${u('h.returned_by')}, NULL, NULL, '{}'::jsonb, jsonb_build_object('rider_name', rd.name), 'RIDER'
+FROM pos_rider_handover h JOIN pos_rider rd ON rd.id = h.rider_id WHERE h.order_id = $1 AND h.returned_at IS NOT NULL
+UNION ALL
 SELECT h.settled_at, 'RIDER_RECEIVED', ${u('t.received_by')}, tc.name, NULL, jsonb_build_object('receipt_number', t.receipt_number),
        jsonb_build_object('rider_name', rd.name, 'amount', COALESCE(b.total, h.amount_due)::text), 'RIDER'
 FROM pos_rider_handover h JOIN pos_rider rd ON rd.id = h.rider_id JOIN pos_rider_settlement t ON t.id = h.settlement_id

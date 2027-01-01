@@ -46,6 +46,7 @@ import { SparesDialog } from '../approvals/SparesDialog';
 import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { HandoverDialog } from '../riders/HandoverDialog';
 import { ReceiveDialog } from '../riders/ReceiveDialog';
+import { RiderReturnDialog } from '../riders/RiderReturnDialog';
 import { RidersPanel } from '../riders/RidersPanel';
 import { useRiderCollect } from '../riders/use-rider-collect';
 import { useMinuteTick, useRiders } from '../riders/use-riders';
@@ -1092,6 +1093,8 @@ function PosScreen() {
   const [collections, setCollections] = useState(0);
   /** UI Counter 7: the order of the Due window. */
   const [dueFor, setDueFor] = useState<(DueTarget & Pick<PosOrderRow, 'rider_id'>) | null>(null);
+  /** "Rider wapas" (UI Counter 8): his return, no money. */
+  const [returnFor, setReturnFor] = useState<{ id: string; name: string } | null>(null);
   const [receiveFor, setReceiveFor] = useState<{ id: string; name: string; onlyOrderId?: string } | null>(null);
   const [boardTab, setBoardTab] = useState<BoardTab>('IN_KITCHEN');
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -1462,6 +1465,7 @@ function PosScreen() {
           onRiderOut={canHandoverRider ? row => setHandoverFor(row) : undefined}
           riders={riders.rows}
           onRiderBack={entry => setReceiveFor(entry)}
+          onReturn={canPlanRider ? setReturnFor : undefined}
         />
       ) : view === 'DINE_IN' ? (
         <DineInList
@@ -1501,6 +1505,7 @@ function PosScreen() {
             if (rider) riders.apply(rider);
           }}
           onPay={row => payOrderLater(row)}
+          onReturn={canPlanRider ? setReturnFor : undefined}
           onReceive={canViewRiders && canReceiveRider ? (rider, orderId) => setReceiveFor({ ...rider, onlyOrderId: orderId }) : undefined}
           onView={row => setDetailId(row.id)}
           onEdit={canSell ? row => void editOrder(row) : undefined}
@@ -1508,7 +1513,7 @@ function PosScreen() {
           onDue={canTakePayment ? row => openDue(row) : undefined}
         />
       ) : view === 'RIDERS' && canViewRiders ? (
-        <RidersPanel riders={riders.rows} offsetMs={startState.offsetMs} now={minuteNow} onOpen={row => setReceiveFor({ id: row.id, name: row.name })} />
+        <RidersPanel riders={riders.rows} offsetMs={startState.offsetMs} now={minuteNow} onOpen={row => setReceiveFor({ id: row.id, name: row.name })} onReturn={canPlanRider ? row => setReturnFor({ id: row.id, name: row.name }) : undefined} />
       ) : (
         <OrderBoard
           board={board}
@@ -1807,6 +1812,17 @@ function PosScreen() {
             });
           }}
           onClose={() => setHandoverFor(null)}
+        />
+      ) : null}
+
+      {returnFor ? (
+        <RiderReturnDialog
+          rider={returnFor}
+          onDone={row => {
+            riders.apply(row);
+            setReturnFor(null);
+          }}
+          onClose={() => setReturnFor(null)}
         />
       ) : null}
 

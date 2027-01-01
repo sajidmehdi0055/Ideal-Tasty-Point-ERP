@@ -32,7 +32,9 @@ export interface Drawers {
   closed_today: { count: number; difference: Money };
 }
 export interface Riders {
-  out: { rider_id: string; name: string; out_orders: number; outstanding: Money; oldest_handed_at: string | null; next_due_at: string | null }[];
+  out: { rider_id: string; name: string; out_orders: number; outstanding: Money; oldest_handed_at: string | null; next_due_at: string | null;
+    /** UI Counter 8: orders he is away with; his return while he still owes for orders and is not away. */
+    away_orders: number; returned_at: string | null }[];
   total_out: Money;
   total_debt: Money;
   total: Money;

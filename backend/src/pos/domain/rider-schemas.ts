@@ -65,6 +65,9 @@ export const handoverSchema = z.object({
 }).strict();
 export type HandoverInput = z.infer<typeof handoverSchema>;
 
+/** UI Counter 8: the hand-overs the window "Rider wapas" showed. */
+export const riderReturnSchema = z.object({ handover_ids: uniqueIds(1, 200, 'handover_ids') }).strict();
+
 /** A payment reference: trimmed, 1 … 40 characters, no hidden characters; empty -> null (as POS-3). */
 const referenceText = z.string().trim().max(40).refine(noRefused, refusedMessage('Reference'))
   .transform(value => (value === '' ? null : value)).nullable().optional();

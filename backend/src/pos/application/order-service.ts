@@ -41,11 +41,12 @@ const viewDeliveryRow = (auth: AuthContext, row: DeliveryListRow): DeliveryListR
 });
 
 /**
- * UI Counter 5: a filter by the rider-out or delivered time, or by Delivered, is refused without pos.rider.view: the row
+ * UI Counter 5: a filter by the rider-out or delivered time, or by Delivered or (UI Counter 8) Entered, is refused without pos.rider.view: the row
  * hides those times, and a filter would give them away (security review MINOR-1).
  */
 function guardRiderFilters(auth: AuthContext, filters: OrderFilters): void {
-  if (filters.date_of === 'RIDER_OUT' || filters.date_of === 'DELIVERED' || filters.delivery_step === 'DELIVERED' || filters.delivery_step === 'NOT_DELIVERED') {
+  const step = filters.delivery_step;
+  if (filters.date_of === 'RIDER_OUT' || filters.date_of === 'DELIVERED' || step === 'DELIVERED' || step === 'NOT_DELIVERED' || step === 'ENTERED' || step === 'NOT_ENTERED') {
     requirePermission(auth, 'pos.rider.view');
   }
 }
@@ -161,7 +162,7 @@ export class OrderService {
     guardRiderFilters(auth, filters);
     const counts = (await this.repository.deliveryCounts(filters, auth))
       ?? (Object.fromEntries([...KITCHEN_STEPS, ...DELIVERY_STEPS].map(step => [step, 0])) as DeliveryCounts);
-    return seesRiders(auth) ? counts : { ...counts, DELIVERED: null, NOT_DELIVERED: null };
+    return seesRiders(auth) ? counts : { ...counts, DELIVERED: null, NOT_DELIVERED: null, ENTERED: null, NOT_ENTERED: null };
   }
 
   /**

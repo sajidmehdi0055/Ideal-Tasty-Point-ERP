@@ -1,7 +1,8 @@
-import { Badge, EmptyState } from '../../../design-system/components';
+import { Badge, Button, EmptyState } from '../../../design-system/components';
+import { formatTime } from '../../../lib/format';
 import { formatRs, paisaOf } from '../money';
 import type { RiderRow } from '../types';
-import { isLate, isOut, minutesPast } from './rider-math';
+import { isOut, minutesPast, riderLate } from './rider-math';
 
 /** "2 orders · Rs 2,900 · change Rs 1,000 → Rs 3,900" (14.4). */
 export function outstandingText(row: Pick<RiderRow, 'out_orders' | 'orders_due' | 'change_out' | 'outstanding'>): string {
@@ -10,16 +11,37 @@ export function outstandingText(row: Pick<RiderRow, 'out_orders' | 'orders_due' 
   return `${parts.join(' · ')} → ${formatRs(row.outstanding)}`;
 }
 
+/** Late, out, or back with his money still on him (UI Counter 8); only change left: nothing to come back from. */
+export function RiderStateBadge({ row, offsetMs, now }: { row: RiderRow; offsetMs: number; now: number }) {
+  if (riderLate(row, offsetMs, now)) {
+    return (
+      <Badge tone="danger" dot>
+        late {minutesPast(row.next_due_at, offsetMs, now)} min
+      </Badge>
+    );
+  }
+  if (row.away_orders > 0) return <Badge tone="warning">Out</Badge>;
+  return row.returned_at ? <Badge tone="info">Wapas {formatTime(row.returned_at)}</Badge> : <Badge tone="neutral">Change baqi</Badge>;
+}
+
 /**
  * The Counter's "Riders (n out)" tab (docs/engineering/pos-4-contract.md
  * 14.4; Counter v2 Part 1: rider cards only, the hand-over starts from Order
  * history): live from POS_RIDER rows — each rider out shows his orders out,
  * amount, change and total, "late 12 min" in red once his earliest due time
  * has passed (re-rendered each minute by the caller's clock), oldest first;
- * a tap opens his orders with "Payment received". Riders not out are cards
- * without an action.
+ * a tap opens his orders with "Payment received"; "Rider wapas" writes his
+ * return without money (UI Counter 8). Riders not out are cards without an
+ * action.
  */
-export function RidersPanel({ riders, offsetMs, now, onOpen }: { riders: readonly RiderRow[]; offsetMs: number; now: number; onOpen: (rider: RiderRow) => void }) {
+export function RidersPanel({ riders, offsetMs, now, onOpen, onReturn }: {
+  riders: readonly RiderRow[];
+  offsetMs: number;
+  now: number;
+  onOpen: (rider: RiderRow) => void;
+  /** `pos.delivery.handover`. */
+  onReturn?: ((rider: RiderRow) => void) | undefined;
+}) {
   const out = riders.filter(isOut);
   const idle = riders.filter(row => !isOut(row) && row.active);
   if (riders.length === 0) {
@@ -34,9 +56,9 @@ export function RidersPanel({ riders, offsetMs, now, onOpen }: { riders: readonl
       {out.length === 0 ? <p className="rounded-card border border-line bg-canvas px-4 py-3 text-[13.5px] text-ink-secondary">No rider is out. Every rider has paid.</p> : null}
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Riders out">
         {out.map(row => {
-          const late = row.out_orders > 0 && isLate(row.next_due_at, offsetMs, now);
+          const late = riderLate(row, offsetMs, now);
           return (
-            <li key={row.id}>
+            <li key={row.id} className="flex flex-col gap-1.5">
               <button
                 type="button"
                 onClick={() => onOpen(row)}
@@ -51,13 +73,7 @@ export function RidersPanel({ riders, offsetMs, now, onOpen }: { riders: readonl
                   <RiderInitials name={row.name} />
                   <span className="min-w-0 flex-1 text-[15px] font-extrabold text-ink">{row.name}</span>
                   {!row.active ? <Badge tone="neutral">Switched off</Badge> : null}
-                  {late ? (
-                    <Badge tone="danger" dot>
-                      late {minutesPast(row.next_due_at, offsetMs, now)} min
-                    </Badge>
-                  ) : (
-                    <Badge tone="warning">Out</Badge>
-                  )}
+                  <RiderStateBadge row={row} offsetMs={offsetMs} now={now} />
                 </span>
                 <span className="flex w-full items-baseline justify-between gap-2">
                   <span className="block text-[13px] text-ink-secondary" data-testid="rider-outstanding">
@@ -66,6 +82,11 @@ export function RidersPanel({ riders, offsetMs, now, onOpen }: { riders: readonl
                   <span className="shrink-0 text-[18px] font-extrabold tabular-nums text-ink">{formatRs(row.outstanding)}</span>
                 </span>
               </button>
+              {onReturn && row.away_orders > 0 ? (
+                <Button size="sm" variant="secondary" onClick={() => onReturn(row)} aria-label={`Rider wapas: ${row.name}`}>
+                  Rider wapas ✓
+                </Button>
+              ) : null}
             </li>
           );
         })}

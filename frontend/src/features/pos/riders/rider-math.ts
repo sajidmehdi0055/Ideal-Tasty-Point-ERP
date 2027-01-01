@@ -32,7 +32,10 @@ export function receiveMethods(methods: readonly PaymentMethod[]): PaymentMethod
     .sort((a, b) => (a.kind === 'CASH' ? -1 : b.kind === 'CASH' ? 1 : a.sort_order - b.sort_order));
 }
 
-/** A rider who owes or has orders out. */
+/** He is away with an order past its due time (the server gives `next_due_at` only for those). */
+export const riderLate = (row: Pick<RiderRow, 'away_orders' | 'next_due_at'>, offsetMs: number, now?: number) => row.away_orders > 0 && isLate(row.next_due_at, offsetMs, now);
+
+/** A rider who owes or has orders not received; he may be back (UI Counter 8): away = `away_orders > 0`. */
 export function isOut(row: Pick<RiderRow, 'out_orders' | 'outstanding' | 'change_out'>): boolean {
   return row.out_orders > 0 || paisaOf(row.outstanding) > 0n || paisaOf(row.change_out) > 0n;
 }

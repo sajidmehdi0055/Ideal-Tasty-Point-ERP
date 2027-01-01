@@ -245,7 +245,7 @@ export async function readRiders(client: PoolClient, auth: AuthContext) {
       .sort((a, b) => (a.next_due_at ?? '￿').localeCompare(b.next_due_at ?? '￿'))
       .map(x => ({
         rider_id: x.id, name: x.name, out_orders: x.out_orders, outstanding: x.outstanding, oldest_handed_at: x.oldest_handed_at,
-        next_due_at: x.next_due_at,
+        next_due_at: x.next_due_at, away_orders: x.away_orders, returned_at: x.returned_at,
       })),
     total_out: totalOut, total_debt: totalDebt, total: addMoney([totalOut, totalDebt]),
   };

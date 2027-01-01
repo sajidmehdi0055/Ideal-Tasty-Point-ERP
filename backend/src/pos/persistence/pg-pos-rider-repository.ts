@@ -14,6 +14,7 @@ import { changeDeliveryCharge, correctDelivery } from './delivery-charge.js';
 import { handOver } from './rider-handover.js';
 import { receiveFromRider } from './rider-receipt.js';
 import { markDelivered } from './rider-delivered.js';
+import { returnRider } from './rider-return.js';
 import { readDispatcher } from './rider-dispatcher-sql.js';
 import { readRiderPerformance, readRiderReturned } from './rider-hub-store.js';
 import { brief, HANDOVER_SELECT, listRiderRows, readOutstanding, readReceipt, readSlip, RECEIPT_SELECT, toHandover, toReceipt, type HandoverDb, type ReceiptDb } from './rider-sql.js';
@@ -105,7 +106,7 @@ export class PgPosRiderRepository implements PosRiderRepository {
       name: `pos4-handover-history-${ascending ? 'asc' : 'desc'}`,
       text: `${HANDOVER_SELECT.replace('SELECT h.id,', 'SELECT h.due_at::text AS sort_text, h.id,')}
              WHERE h.branch_id = $1 AND ($2::uuid IS NULL OR h.business_day_id = $2) AND ($3::uuid IS NULL OR h.rider_id = $3)
-               AND ($4::text IS NULL OR h.status = $4) AND (NOT $5::boolean OR (h.status = 'OUT' AND h.due_at < clock_timestamp()))
+               AND ($4::text IS NULL OR h.status = $4) AND (NOT $5::boolean OR (h.status = 'OUT' AND h.returned_at IS NULL AND h.due_at < clock_timestamp()))
                AND ($6::timestamptz IS NULL OR (h.due_at, h.id) ${ascending ? '>' : '<'} ($6::timestamptz, $7::uuid))
              ORDER BY h.due_at ${ascending ? 'ASC' : 'DESC'}, h.id ${ascending ? 'ASC' : 'DESC'} LIMIT $8`,
       values: [auth.branchId, dayId ?? null, query.rider_id ?? null, query.status ?? null, query.late === true, cursor?.[0] ?? null, cursor?.[1] ?? null,
@@ -141,6 +142,9 @@ export class PgPosRiderRepository implements PosRiderRepository {
 
   /** Mahir parity 2.8: "Delivered" (rider-delivered.ts). */
   markDelivered(handoverId: string, retry: { key: string; hash: string }, auth: AuthContext) { return markDelivered(this.pool, auth, handoverId, retry); }
+
+  /** UI Counter 8: "Rider wapas" (rider-return.ts). */
+  returnRider(riderId: string, handoverIds: readonly string[], auth: AuthContext) { return returnRider(this.pool, auth, riderId, handoverIds); }
 
   /** Mahir parity 2.8: the Dispatcher (rider-dispatcher-sql.ts). */
   dispatcher(query: DispatcherQuery, auth: AuthContext) { return readDispatcher(readerFor(this.pool), auth.branchId, query.day_id); }

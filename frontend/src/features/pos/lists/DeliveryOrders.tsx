@@ -92,6 +92,7 @@ const DATE_KINDS = [
 
 /** Not offered without pos.rider.view. */
 const RIDER_DATES = new Set(['RIDER_OUT', 'DELIVERED']);
+const RIDER_STEPS = new Set<DeliveryStep>(['DELIVERED', 'NOT_DELIVERED', 'ENTERED', 'NOT_ENTERED']);
 
 interface Draft {
   /** Null: the opening range (today), which moves on by itself at midnight; else the dates the user chose. */
@@ -154,6 +155,7 @@ export function DeliveryOrders({
   receiptText,
   canPlanRider,
   onHandOver,
+  onReturn,
   canMarkDelivered,
   canPay,
   methods,
@@ -190,6 +192,8 @@ export function DeliveryOrders({
   onPay: (row: PosOrderRow) => void;
   /** `pos.rider.receive`: the payment (or, paid before, the return) of an order out with a rider (the receive dialog, only this bill ticked). */
   onReceive?: ((rider: { id: string; name: string }, orderId: string) => void) | undefined;
+  /** `pos.delivery.handover` with `pos.rider.view`: the window "Rider wapas" (UI Counter 8). */
+  onReturn?: ((rider: { id: string; name: string }) => void) | undefined;
   onView: (row: PosOrderRow) => void;
   onEdit?: ((row: PosOrderRow) => void) | undefined;
   canCancel: boolean;
@@ -303,7 +307,7 @@ export function DeliveryOrders({
   }
   const donePrinting = useCallback(() => setPrinting(null), []);
   // The server refuses these without pos.rider.view (the delivered time is hidden on the row).
-  const deliverySteps = riders ? DELIVERY_ORDER : DELIVERY_ORDER.filter(id => id !== 'DELIVERED' && id !== 'NOT_DELIVERED');
+  const deliverySteps = riders ? DELIVERY_ORDER : DELIVERY_ORDER.filter(id => !RIDER_STEPS.has(id));
   const visible = DELIVERY_COLUMNS.filter(column => columns.has(column.id));
 
   function riderCell(row: DeliveryListRow): ReactNode {
@@ -350,6 +354,12 @@ export function DeliveryOrders({
 
   const open = (label: string) => <span className={`${PILL} border-line-strong bg-canvas px-2 py-px text-[10.5px] text-ink-secondary`}>{label}</span>;
 
+  const smallButton = (text: string, label: string, onClick: () => void, tone: string) => (
+    <button type="button" onClick={onClick} aria-label={label} className={`pos-3d h-6 whitespace-nowrap rounded-control border bg-canvas px-2 text-[11px] font-bold ${tone}`}>
+      {text}
+    </button>
+  );
+
   function cell(row: DeliveryListRow, id: ColumnId): ReactNode {
     const times = timesOf(row);
     switch (id) {
@@ -382,7 +392,7 @@ export function DeliveryOrders({
       case 'dt': {
         if (row.delivered_at) return <span className="font-bold">{formatTime(row.delivered_at)}</span>;
         const handoverId = row.handover_id;
-        if (canMarkDelivered && handoverId && row.handover_status === 'OUT') {
+        if (canMarkDelivered && handoverId && row.handover_status === 'OUT' && !row.back_at) {
           return (
             <button
               type="button"
@@ -408,26 +418,28 @@ export function DeliveryOrders({
         ) : (
           '—'
         );
-      case 'ret':
-        // Paid before he left: nothing to collect, so his return is entered here (the same receive dialog, Rs 0).
-        if (row.payment_state === 'PAID' && row.handover_status === 'OUT' && row.rider_id && onReceive) {
+      case 'ret': {
+        const back = row.back_at ? <span className="font-bold">{formatTime(row.back_at)}</span> : null;
+        if (row.handover_status === 'OUT' && row.rider_id) {
           const rider = { id: row.rider_id, name: row.rider_name ?? 'Rider' };
-          return (
-            <button
-              type="button"
-              onClick={() => onReceive(rider, row.id)}
-              aria-label={`Rider enter: ${orderHandle(row)}`}
-              className="pos-3d h-6 whitespace-nowrap rounded-control border border-line-strong bg-canvas px-2 text-[11px] font-bold text-ink"
-            >
-              Rider enter ✓
-            </button>
-          );
+          if (!back && onReturn) return smallButton('Rider wapas ✓', `Rider wapas: ${rider.name}, ${orderHandle(row)}`, () => onReturn(rider), 'border-info-700 text-info-700');
+          // Paid before he left: nothing to collect, but his slip still ends with the receive dialog (Rs 0).
+          if (row.payment_state === 'PAID' && onReceive) {
+            return (
+              <span className="inline-flex flex-col items-center gap-1">
+                {back}
+                {smallButton('Rider enter ✓', `Rider enter: ${orderHandle(row)}`, () => onReceive(rider, row.id), 'border-line-strong text-ink')}
+              </span>
+            );
+          }
         }
+        if (back) return back;
         // He brought nothing for it: the customer owes it, or paid it himself since.
         if (row.handover_status === 'DUE') return row.in_due_since ? open('Due') : '—';
-        return row.back_at ? <span className="font-bold">{formatTime(row.back_at)}</span> : times.known ? open('Not entered') : '—';
+        return times.known ? open('Not entered') : '—';
+      }
       case 'rtt':
-        return row.handed_at && row.handover_status !== 'DUE' ? <Minutes from={row.handed_at} to={row.back_at} offsetMs={offsetMs} /> : '—';
+        return row.handed_at && (row.back_at || row.handover_status !== 'DUE') ? <Minutes from={row.handed_at} to={row.back_at} offsetMs={offsetMs} /> : '—';
       case 'rat':
         return row.rider_avg_minutes === null ? '—' : <span title={`${row.rider_orders ?? 0} orders`}>{row.rider_avg_minutes} min</span>;
       case 'gt':
@@ -487,7 +499,7 @@ export function DeliveryOrders({
   // Only ticked rows that are on the screen count: a row a filter hides is never paid, printed or marked.
   const shownRows = state.status === 'live' ? state.rows : [];
   const tickedRows = shownRows.filter(row => ticked.has(row.id));
-  const toDeliver = canMarkDelivered ? tickedRows.filter(row => row.handover_id && row.handover_status === 'OUT' && !row.delivered_at) : [];
+  const toDeliver = canMarkDelivered ? tickedRows.filter(row => row.handover_id && row.handover_status === 'OUT' && !row.delivered_at && !row.back_at) : [];
   const toPay = tickedRows.flatMap(row => {
     // Market Delivery is paid on the partner's account only (PKQ-104): the row's own button, never cash here.
     const way = row.order_type === 'MARKET_DELIVERY' ? null : payWay(row);
