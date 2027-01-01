@@ -19,7 +19,8 @@ BEGIN
      OR (to_jsonb(NEW) - ARRAY['returned_at', 'returned_by']) IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['returned_at', 'returned_by']) THEN
     RAISE EXCEPTION 'The return of a rider is written once, on a hand-over that is out, and changes nothing else of it';
   END IF;
-  NEW.returned_at := statement_timestamp();
+  -- A server clock that was set back must not stop the press, or the next hand-over: never before he left or before "Delivered".
+  NEW.returned_at := GREATEST(statement_timestamp(), OLD.due_at - OLD.return_minutes * interval '1 minute', OLD.delivered_at);
   RETURN NEW;
 END $$;
 

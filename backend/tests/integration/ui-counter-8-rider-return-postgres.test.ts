@@ -184,6 +184,31 @@ describe('a new order to a rider who is out', () => {
 });
 
 describe('the other steps on an order that came back', () => {
+  it('a server clock set back stops neither the press nor the next hand-over; the return is never before he left', async () => {
+    const first = await out(2);
+    await backdate(first.ids, -10);
+    expect((await press('Cashier', first.rider, first.ids)).statusCode).toBe(200);
+    const second = await out();
+    await backdate(second.ids, -10);
+    await handOver(second.rider, [await delivery()]);
+    for (const ids of [first.ids, second.ids]) {
+      const rows = await a.rows(`SELECT h.returned_at = s.handed_at AS same FROM pos_rider_handover h JOIN pos_rider_slip s ON s.id = h.slip_id WHERE h.id = ANY($1::uuid[])`, [ids]);
+      expect(rows).toEqual(ids.map(() => ({ same: true })));
+    }
+  });
+
+  it('a hand-over cannot start with a return written', async () => {
+    const { ids } = await out();
+    const client = await h.admin.connect();
+    try {
+      await client.query('BEGIN');
+      // Only the trigger under test: the guard of an ordinary start would refuse this copy for other reasons.
+      await client.query('ALTER TABLE pos_rider_handover DISABLE TRIGGER pos_rider_handover_guard');
+      await expect(client.query(`INSERT INTO pos_rider_handover SELECT (jsonb_populate_record(h, jsonb_build_object('id', gen_random_uuid(), 'returned_by', $2::text, 'returned_at', now()))).*
+        FROM pos_rider_handover h WHERE id = $1`, [ids[0], h.users.Cashier!.id])).rejects.toThrow(/never changed \(INSERT on pos_rider_handover\)/);
+    } finally { await client.query('ROLLBACK'); client.release(); }
+  });
+
   it('"Delivered": before the return yes, after it 409', async () => {
     const { rider, ids } = await out(2);
     expect((await delivered(ids[0]!)).statusCode).toBe(200);
@@ -314,6 +339,8 @@ describe('late, lists and reports', () => {
     expect(row.back_at).toBeNull();
     const history = await s.get(`/api/pos/orders/${orders[0]!.id}/history`, 'NoRiders');
     expect(JSON.stringify(history)).not.toContain('rider_name');
+    expect(history.events.map((x: Json) => x.kind)).toContain('RIDER_HANDOVER');
+    expect(history.events.map((x: Json) => x.kind)).not.toContain('RIDER_RETURNED');
   });
 
   it('the order\'s history and the Activity name it', async () => {

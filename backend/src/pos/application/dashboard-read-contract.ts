@@ -244,8 +244,8 @@ export async function readRiders(client: PoolClient, auth: AuthContext) {
       // Earliest due first (the late ones), riders with change only last.
       .sort((a, b) => (a.next_due_at ?? '￿').localeCompare(b.next_due_at ?? '￿'))
       .map(x => ({
-        rider_id: x.id, name: x.name, out_orders: x.out_orders, outstanding: x.outstanding, oldest_handed_at: x.oldest_handed_at,
-        next_due_at: x.next_due_at, away_orders: x.away_orders, returned_at: x.returned_at,
+        rider_id: x.id, name: x.name, out_orders: x.out_orders, outstanding: x.outstanding, away_since: x.away_since,
+        next_due_at: x.next_due_at, returned_at: x.returned_at,
       })),
     total_out: totalOut, total_debt: totalDebt, total: addMoney([totalOut, totalDebt]),
   };

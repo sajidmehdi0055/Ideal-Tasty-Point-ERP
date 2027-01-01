@@ -74,7 +74,7 @@ export function riderState(rider: Riders['out'][number], now: number): { text: s
   const minutes = (since: string) => Math.max(0, Math.floor((now - Date.parse(since)) / 60_000));
   if (rider.next_due_at && now > Date.parse(rider.next_due_at)) return { text: `${minutes(rider.next_due_at)} min late`, late: true };
   if (rider.returned_at) return { text: `Wapas ${formatTime(rider.returned_at)}`, late: false };
-  return { text: rider.oldest_handed_at ? `${minutes(rider.oldest_handed_at)} min se bahar` : '—', late: false };
+  return { text: rider.away_since ? `${minutes(rider.away_since)} min se bahar` : '—', late: false };
 }
 export const lateRiders = (riders: Riders, now: number) => riders.out.filter(x => riderState(x, now).late).length;
 

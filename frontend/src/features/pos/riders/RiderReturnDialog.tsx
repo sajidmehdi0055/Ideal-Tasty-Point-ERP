@@ -86,7 +86,8 @@ export function RiderReturnDialog({ rider, onDone, onClose }: { rider: { id: str
           <span className="tabular-nums">{formatRs(load.out.rider.outstanding)}</span>
         </p>
         <p className="rounded-control bg-info-50 px-3 py-2.5 text-[13px] font-semibold text-info-700">
-          Sirf wapsi ka waqt likha jayega. Paisa abhi nahi liya ja raha: woh rider ke zimme rahega, aur har bill ka paisa us ki line se liya jayega.
+          Sirf wapsi ka waqt likha jayega.
+          {paisaOf(load.out.rider.outstanding) > 0n ? ' Paisa abhi nahi liya ja raha: woh rider ke zimme rahega, aur har bill ka paisa us ki line se liya jayega.' : ''}
         </p>
       </>
     );

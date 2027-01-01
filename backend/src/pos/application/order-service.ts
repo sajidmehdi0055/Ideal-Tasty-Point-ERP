@@ -198,7 +198,7 @@ export class OrderService {
     const history = await this.repository.orderHistory(orderId, auth);
     if (!history) throw new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
     const viewer = { seesRiders: seesRiders(auth), seesCredit: seesCredit(auth), userId: auth.userId, can: (code: string) => hasPermission(auth, code) };
-    return { order_id: orderId, order_number: history.order_number, events: history.events.map(row => viewHistoryEvent(row, viewer)), server_time: history.server_time };
+    return { order_id: orderId, order_number: history.order_number, events: history.events.filter(row => viewer.seesRiders || row.kind !== 'RIDER_RETURNED').map(row => viewHistoryEvent(row, viewer)), server_time: history.server_time };
   }
 
   getOrder(context: unknown, id: unknown): Promise<PosOrder> {

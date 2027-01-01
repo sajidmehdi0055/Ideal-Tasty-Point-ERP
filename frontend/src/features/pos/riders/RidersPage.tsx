@@ -381,7 +381,11 @@ function HandoverHistory({ print, settings }: { print: (node: ReactNode) => void
             <span>
               {handover.rider_name} · {handover.area.name}
             </span>
-            <Badge tone={handover.status === 'OUT' ? 'warning' : 'success'}>{handover.status === 'OUT' ? 'Out' : 'Received'}</Badge>
+            {handover.status === 'OUT' && handover.returned_at ? (
+              <Badge tone="info">Wapas {formatTime(handover.returned_at)}</Badge>
+            ) : (
+              <Badge tone={handover.status === 'OUT' ? 'warning' : 'success'}>{handover.status === 'OUT' ? 'Out' : 'Received'}</Badge>
+            )}
             <span className="text-ink-secondary">
               handed {formatDateTime(handover.handed_at)} by {handover.handed_by_name} · due {formatTime(handover.due_at)}
               {handover.receipt ? ` · received at ${handover.receipt.counter_name} by ${handover.receipt.received_by_name}${handover.settled_at ? ` ${formatTime(handover.settled_at)}` : ''}` : ''}

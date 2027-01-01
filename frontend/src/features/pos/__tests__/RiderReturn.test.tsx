@@ -161,9 +161,43 @@ describe('the other readers', () => {
     expect(averageRound(data)).toBe(30);
   });
 
+  it('the Riders page: a returned hand-over past its due time is not red, and the Hand-overs tab says "Wapas", not "Out"', async () => {
+    const late = { ...H1, due_at: '2026-12-13T11:50:00.000Z' };
+    const gone = { ...H2, due_at: '2026-12-13T11:50:00.000Z', returned_at: AT, returned_by_name: 'Sana' };
+    stubApi({
+      'GET /api/pos/riders/outstanding': () => json({ server_time: '2026-12-13T12:00:00.000Z', riders: [IMRAN] }),
+      'GET /api/pos/riders/r1/outstanding': () => json(outstanding({ rider: IMRAN, handovers: [late, gone] })),
+      'GET /api/pos/rider-receipts': () => json([]),
+      'GET /api/pos/rider-handovers': () => json([late, gone]),
+      'GET /api/pos/payment-methods': () => json([]),
+      'GET /api/pos/bill-settings': () => apiError(404, 'NOT_FOUND'),
+      'GET /api/pos/shifts/current': () => json({ shift: null }),
+    });
+    const user = userEvent.setup();
+    renderWithAuth(<RidersPage />, { role: 'CASHIER', route: '/pos/riders?rider=r1' });
+    const due = (id: string) => within(screen.getByTestId(`expand-handover-${id}`)).getByText(/^due /);
+    await screen.findByTestId('expand-handover-h1');
+    expect(due('h1')).toHaveClass('text-danger-700');
+    expect(due('h2')).not.toHaveClass('text-danger-700');
+    await user.click(screen.getByRole('tab', { name: 'Hand-overs' }));
+    expect(await screen.findByTestId('history-h1')).toHaveTextContent('Out');
+    expect(screen.getByTestId('history-h2')).toHaveTextContent(`Wapas ${formatTime(AT)}`);
+    expect(screen.getByTestId('history-h2')).not.toHaveTextContent('Out');
+  });
+
+  it('the receive dialog: a returned order is not late', async () => {
+    const past = { due_at: '2026-12-13T11:50:00.000Z' };
+    const { user } = await openPanel({ 'GET /api/pos/riders/r1/outstanding': () => json(outstanding({ handovers: [{ ...H1, ...past }, { ...H2, ...past, returned_at: AT }] })) });
+    await user.click(screen.getByTestId('rider-row-r1'));
+    await screen.findByText(/Ali Khan/);
+    expect(screen.getAllByText(/late 10 min/)).toHaveLength(1);
+  });
+
   it('dashboard, Activity and the late alert say that he is back', () => {
-    const rider = { rider_id: 'r1', name: 'Imran', out_orders: 2, outstanding: '2900.00', oldest_handed_at: out, next_due_at: null, away_orders: 0, returned_at: back };
+    const rider = { rider_id: 'r1', name: 'Imran', out_orders: 2, outstanding: '2900.00', next_due_at: null, away_since: null, returned_at: back };
     expect(riderState(rider, now.now)).toEqual({ text: `Wapas ${formatTime(back)}`, late: false });
+    // Out again with a new order, the old bills still unpaid: the minutes of this trip.
+    expect(riderState({ ...rider, away_since: '2026-12-24T14:55:00.000Z', returned_at: null }, now.now)).toEqual({ text: '5 min se bahar', late: false });
     expect(resolutionText({ outcome: 'RETURNED', by_name: 'Sana', at: back })).toContain('Rider back by Sana');
     const trail = (kind: string) => trailLine({ kind, at: back, by_name: 'Sana', counter_name: null, department_name: null, details: { rider_name: 'Imran', amount: '950.00' } } as never, []);
     expect(trail('RIDER_RETURNED')).toMatchObject({ what: 'Rider wapas aaya', detail: 'Imran' });

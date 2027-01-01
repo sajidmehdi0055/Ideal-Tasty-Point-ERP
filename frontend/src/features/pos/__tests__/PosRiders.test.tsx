@@ -298,6 +298,13 @@ describe('Order detail: delivery charge change and the rider (14.2a, 14.3)', () 
     // QA MINOR-4 (22): what the rider collects, beside the rider.
     expect(screen.getByTestId('detail-with-rider')).toHaveTextContent('Out with Imran · Collect Rs 1,850 — the rider pays at any POS');
     expect(within(screen.getByTestId('payment-block')).queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    // UI Counter 8: he is back, the bill still with him.
+    order = { ...order, rider_handover: brief({ ...H1, returned_at: '2026-12-13T12:05:00.000Z' }), live_version: '51' };
+    await user.click(screen.getByRole('button', { name: 'Open Token 23, order 1043' }));
+    await waitFor(() => expect(screen.getByTestId('detail-with-rider')).toHaveTextContent(/^With Imran \(wapas .*\) · Collect Rs 1,850/));
+    expect(screen.getByTestId('detail-rider')).not.toHaveTextContent('due');
   });
 
   it('review fix MINOR-1 (22): without pos.rider.view the hand-over is only { rider_id, status }: "With a rider", no slip or amount', async () => {
@@ -377,6 +384,9 @@ describe('Hand-over dialog (14.3)', () => {
     const dialog = await openHandover(user);
     expect(within(dialog).getByTestId('rider-r1')).toHaveTextContent('owes Rs 3,900 · 2 out');
     expect(within(dialog).getByTestId('rider-r2')).toHaveTextContent('nothing out');
+    // UI Counter 8: back, his money still with him.
+    act(() => dispatchLiveData({ type: 'POS_RIDER', id: 'r2', version: '8', op: 'UPSERT', fields: { ...riderFields(ASLAM), out_orders: 1, orders_due: '850.00', outstanding: '850.00', returned_at: '2026-12-13T12:05:00.000Z' } }));
+    await waitFor(() => expect(within(dialog).getByTestId('rider-r2')).toHaveTextContent('owes Rs 850 · wapas'));
     // Riders by name (no rider used on this device yet): Aslam first, focused.
     expect(within(dialog).getByTestId('rider-r2')).toHaveFocus();
     await user.click(within(dialog).getByTestId('rider-r2'));

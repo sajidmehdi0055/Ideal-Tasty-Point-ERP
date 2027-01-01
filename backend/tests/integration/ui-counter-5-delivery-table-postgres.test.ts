@@ -61,9 +61,9 @@ beforeAll(async () => {
   await posted('Cashier', `/api/pos/orders/${o.ADDED.id}/lines`, { menu_version: '1', expected_batch_total: '1200.00', lines: [ITEM(m.pizza.medium, 1, '1200.00')] });
   o.OUT = await burger();
   o.BACK = await burger();
-  for (const name of ['OUT', 'BACK'] as const) {
-    handover[name] = (await posted('Cashier', `/api/pos/riders/${imran}/handovers`, { order_ids: [o[name].id], confirm_not_ready: true })).slip.handovers[0].id;
-  }
+  // One slip: a second one would write his return from the first (UI Counter 8).
+  const { slip } = await posted('Cashier', `/api/pos/riders/${imran}/handovers`, { order_ids: [o.OUT.id, o.BACK.id], confirm_not_ready: true });
+  for (const name of ['OUT', 'BACK'] as const) handover[name] = slip.handovers.find((x: Json) => x.order_id === o[name].id).id;
   await posted('Cashier', `/api/pos/rider-handovers/${handover.BACK}/delivered`, {}, 200);
   await posted('Cashier', `/api/pos/riders/${imran}/receipts`, { handovers: [{ handover_id: handover.BACK }], change_slip_ids: [], expected_total: '950.00' });
 }, 180_000);
@@ -144,7 +144,7 @@ describe('who sees what', () => {
 
   it('without pos.rider.view the hidden times cannot be filtered out either: 403 on list, summary, counts and CSV; those two counts null', async () => {
     await h.addUser('NoRiderReport', 'CASHIER', { overrides: [['pos.rider.view', 'DENY'], ['pos.delivery.handover', 'DENY'], ['pos.rider.receive', 'DENY'], ['pos.report.view', 'GRANT']] });
-    for (const filter of ['date_of=RIDER_OUT', 'date_of=DELIVERED', 'delivery_step=DELIVERED', 'delivery_step=NOT_DELIVERED']) {
+    for (const filter of ['date_of=RIDER_OUT', 'date_of=DELIVERED', 'delivery_step=DELIVERED', 'delivery_step=NOT_DELIVERED', 'delivery_step=ENTERED', 'delivery_step=NOT_ENTERED']) {
       for (const path of ['/api/pos/orders', '/api/pos/orders/summary', '/api/pos/orders/delivery-counts', '/api/pos/orders/export.csv']) {
         expect([path, filter, (await h.call('NoRiderReport', 'GET', `${path}?${range}&${filter}`)).statusCode]).toEqual([path, filter, 403]);
       }
