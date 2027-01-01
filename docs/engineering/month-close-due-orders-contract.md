@@ -63,7 +63,7 @@ due_orders: {
 ## 5. Screens
 `MonthClose.tsx`, under the food cost (and under "ginti poori nahi" and "stock jis ka rate nahi" when they are there), before the last sentence; looks like the section `month-uncounted`:
 - Heading "3 Due orders ke paise abhi baqi hain: Rs 4,850" ("1 Due order ke paise ..."). Columns Order ka din, Order (`#1042`), Naam, Phone, Due mein kis ne dala, Baqi Rs; last row "Kul". No phone: empty.
-- Text of the design, then the link. With `blocked_by` not empty the sentence "Mahina phir bhi band ho sakta hai." is left out, because it would be false (DEFAULT). `status` LOCKED: no section.
+- Text of the design, then the link. When this login cannot close the month now (`blocked_by`, a place not counted and not the Owner, a copy of the server) the sentence "Mahina phir bhi band ho sakta hai." is left out, because it would be false (DEFAULT). `status` LOCKED: no section.
 - `count` 0: no section. The button, `refusal`, the tick and the request key do not change.
 - Names hidden: "Customers ke naam yahan nahi dikhte: aap ke login ko customers dekhne ki ijazat nahi." (words of Checks).
 - Long list: the rows scroll in their own box (about ten visible, reachable by keyboard); heading, total, text and link stay outside it, so the total is always seen (DEFAULT). The dialog is `medium` (640 px) and the table needs 680: `wide` when the section is there, sideways scroll on a phone.
@@ -95,3 +95,6 @@ Migrations, `runtime-grants.sql`, posting rules, when and where a payment counts
 
 Old tests that must pass: `ui-counter-7-due-orders`, `mahir-2-part-b`, `mahir-10.2-*`, `mahir-10.3-*`, `mahir-10.4b-*`, `mahir-11.3-*`; frontend `Accounts`, `CounterEntries`, `OpeningBalances`, `PurchaseStockEntries`, `DueButton`, `PosOrderListsB`. Only these may change: the CSV heading and rows pinned in `mahir-10.3-counter-entries.test.ts` and `mahir-10.4b-stock-entries.test.ts`, and fixtures that need the two new fields. Then the full suites once, at the end.
 Recovery: put the old code back; no data is written. Backend and screens go out together.
+
+## 8. Record
+Built in bd9486d8 and 9eefefef. Two reviewers on exactly 9eefefef: Security PASS WITH NOTES, QA PASS WITH NOTES (one MINOR: the new test did not hold in July; fixed). Also fixed after them: the sentence above for a login that cannot close, the line over "Kul" while the list scrolls, a test for an order taken out of Due and put in again. Left: with a place not counted the section lies below the first view (the owner is asked for a one-line notice at the top). Older tests of 10.3 and 10.4b do not hold in July either: own task.

@@ -158,7 +158,7 @@ function DueOrdersSection({ due, blocked }: { due: DueOrdersLeft; blocked: boole
                 </TableRow>
               ))}
             </TableBody>
-            <tfoot className="sticky bottom-0 border-t border-line-strong bg-canvas-sunken font-bold text-ink">
+            <tfoot className="sticky bottom-0 bg-canvas-sunken font-bold text-ink shadow-[0_-1px_0_var(--color-line-strong)]">
               <tr>
                 <th scope="row" colSpan={5} className="px-4 py-3 text-left text-sm">
                   Kul
@@ -321,7 +321,7 @@ export function MonthCloseDialog({ month, onClose, onLocked, onStale }: { month:
           </section>
         ) : null}
         <UnvaluedTable items={preview.unvalued} />
-        {showsDue ? <DueOrdersSection due={preview.due_orders} blocked={preview.blocked_by.length > 0} /> : null}
+        {showsDue ? <DueOrdersSection due={preview.due_orders} blocked={refusal !== null} /> : null}
         <p>Band hone ke baad is mahine mein entry nahi hogi. Owner chahe to wajah likh kar dobara khol sakta hai.</p>
       </>
     );

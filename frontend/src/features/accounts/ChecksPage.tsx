@@ -326,7 +326,6 @@ function Detail({ row, name, column, focus }: { row: CheckRow; name: string; col
   );
 }
 
-
 /** Picture Checks: the counter's figures one under the other, then the ledger's and the difference. */
 function TwoFigures({ head, rows, value }: { head: string; rows: [string, string][]; value: Compared }) {
   return (

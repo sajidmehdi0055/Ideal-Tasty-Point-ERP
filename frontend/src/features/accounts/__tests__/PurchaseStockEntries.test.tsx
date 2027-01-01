@@ -463,6 +463,17 @@ describe('Years & months, closing a month', () => {
     expect(section(blocked.dialog)).not.toHaveTextContent('Mahina phir bhi band ho sakta hai');
   });
 
+  it('Due orders with a place not counted: only the Owner reads that the month can still be closed', async () => {
+    vi.mocked(api.getClosePreview).mockResolvedValue({ ...UNCOUNTED_PREVIEW, due_orders: DUE_LEFT });
+    for (const [role, rights, said] of [['OWNER', undefined, true], ['ACCOUNTANT', CLOSER, false]] as const) {
+      const shown = open('/accounts/years', role, rights ? [...rights] : undefined);
+      await userEvent.click(await screen.findByRole('button', { name: 'Mahina band karein: February 2027' }));
+      const section = await within(await dialogOf()).findByRole('region', { name: /ke paise abhi baqi/ });
+      expect(section.textContent!.includes('Mahina phir bhi band ho sakta hai')).toBe(said);
+      shown.unmount();
+    }
+  });
+
   it('a login without one of the two rights sees the amounts, no names and no link; 200 orders are all there', async () => {
     const rows = Array.from({ length: 200 }, (_, n) => ({ ...DUE_LEFT.rows[0]!, order_id: `o-${n}`, order_number: 2000 + n, customer_name: null, customer_phone: null, due: '100.00' }));
     vi.mocked(api.getClosePreview).mockResolvedValue({ ...CLOSE_PREVIEW, due_orders: { count: 200, total: '20000.00', rows } });

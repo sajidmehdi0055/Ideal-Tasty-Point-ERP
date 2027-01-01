@@ -77,6 +77,8 @@ it('T-9: before the books begin the list is filled and there are no figures; a b
   expect(answer).toMatchObject({ figures: null, due_orders: { count: 2, total: '660.00' } });
   expect(ids(answer)).toEqual([o.x!.id, o.y!.id]);
   expect((await a.get('Other', `${API}/months/${await monthId(start, 'branch-two')}/close-preview`)).due_orders).toEqual({ count: 0, total: '0.00', rows: [] });
+  // In July the payments of "next month" fall in the next financial year.
+  if (thisMonth.slice(5, 7) === '07') await s.post('Owner', `${API}/years`, { start_date: thisMonth });
   await a.saveOpening({ 1110: '1000' });
 });
 
@@ -89,6 +91,9 @@ it('T-4: account and source are equal on every date, through every way into and 
   o.typed = await f.send('Cashier', f.takeaway(mango(), '300.00', m.counter));
   await due(o.typed!, { customer_name: 'Customer T', customer_phone: '0300 0000001' });
   o.saved = await delivery();
+  await due(o.saved!);
+  // Taken out and put in again: two rows of history, one order in the list.
+  await h.ok('Cashier', 'POST', `/api/pos/orders/${o.saved!.id}/due/remove`, {}, 200);
   await due(o.saved!);
   o.taken = await inDue('Customer O');
   await h.ok('Cashier', 'POST', `/api/pos/orders/${o.taken!.id}/due/remove`, {}, 200);
